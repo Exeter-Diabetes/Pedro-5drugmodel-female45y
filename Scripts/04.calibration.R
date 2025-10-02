@@ -87,6 +87,7 @@ analysis_female40y <- analysis_female40y_raw %>%
   )) %>%
   as.data.frame() %>%
   filter(INS != 1) %>%
+  filter(sex == "Female") %>%
   filter(agetx <= 40) %>%
   filter(!(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear")))
 
