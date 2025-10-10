@@ -9,6 +9,7 @@ library(rms)
 library(cateval)
 library(viridis)
 library(patchwork)
+library(tableone)
 
 
 # set up aurum
@@ -21,6 +22,7 @@ is.integer64 <- function(x){
 }
 
 
+source("Closedtest_functions/closedtest_continuous_function.R")
 source("Scripts/02.impute_missingness.R")
 source("Scripts/03.model_predictions.R")
 
@@ -51,7 +53,7 @@ analysis_female40y_raw <- analysis_female40y_raw %>%
 
 # Pre-processing dataset ########################################
 
-analysis_female40y <- analysis_female40y_raw %>%
+analysis_edited <- analysis_female40y_raw %>%
   mutate(
     pated = paste(patid, dstartdate, drug_class, sep = "."),
     sex = factor(gender, levels = c(1, 2), labels = c("Male", "Female")),
@@ -86,20 +88,21 @@ analysis_female40y <- analysis_female40y_raw %>%
   )
   )) %>%
   as.data.frame() %>%
-  filter(INS != 1) %>%
+  # filter(INS != 1) %>%
   filter(sex == "Female") %>%
-  filter(agetx <= 40) %>%
+  # filter(agetx <= 40) %>%
   filter(!(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear")))
 
 
+analysis <- analysis_edited
 
 # Missing data imputation ######################################
 
 ### By mice
-analysis_female40y_mice_imputation <- imputation_methods(data = analysis_female40y,
+analysis_mice_imputation <- imputation_methods(data = analysis,
                                                          method = "mice", 
-                                                         mice.m = 20, 
-                                                         mice.maxit = 10,
+                                                         mice.m = 5, 
+                                                         mice.maxit = 2,
                                                          mice.ignore.vars = c("pated", "drug_substance", "drugclass", "hba1cmonth", "posthba1cfinal"))
 
 
@@ -108,24 +111,158 @@ analysis_female40y_mice_imputation <- imputation_methods(data = analysis_female4
 # Predictions from datasets #########################################
 
 ### Imputation by mice
-analysis_female40y_prediction_mice <- predict_5drugmodel(analysis_female40y_mice_imputation,
+analysis_prediction_mice <- predict_5drugmodel(analysis_mice_imputation,
                                                          model = m1.5.final,
                                                          drug_var = "drugclass",
                                                          drugs = c("DPP4", "GLP1", "SGLT2", "SU", "TZD"))
 
 
 ### merge impute columns into main dataset
-analysis_female40y <- analysis_female40y %>%
+analysis <- analysis %>%
   select(-c("prebmi", "preegfr", "pretotalcholesterol", "prehdl", "prealt")) %>%
   cbind(
-    analysis_female40y_prediction_mice %>%
+    analysis_prediction_mice %>%
       select(contains("mice_impute")) %>%
       rename_with(~ str_replace(., "_mice_impute", "")),
-    analysis_female40y_prediction_mice %>%
+    analysis_prediction_mice %>%
       select(contains("pred.mice")) %>%
       rename_with(~ str_replace(., "pred\\.mice\\.", "pred."))
   )
 
+analysis_female40y <- analysis %>%
+  filter(agetx <= 40) %>%
+  filter(INS != 1)
+
+# Table of characteristics ----
+
+table_dataset <- analysis_edited %>%
+  filter(agetx <= 40) %>%
+  filter(INS != 1) %>%
+  rbind(
+    analysis_edited %>%
+      filter(agetx <= 40) %>%
+      filter(INS != 1) %>%
+      mutate(drugclass = "Overall")
+  ) %>%
+  separate(
+    col = pated,
+    into = c("patid", "dstartdate", "drugclass1"),
+    sep = "\\.",      # split at periods
+    extra = "merge",  # in case there are more than 3 parts, merge the rest into last column
+    remove = TRUE
+  ) %>%
+  mutate(
+    yrdrugstart = as.numeric(format(as.Date(dstartdate), "%Y"))
+  ) %>%
+  select(all_of(c(
+    "drugclass", "agetx", "t2dmduration", "ethnicity", "imd5", "smoke", "prehba1c",
+    "drugline", "ncurrtx", "hba1cmonth", "posthba1cfinal", "prebmi",
+    "preegfr", "pretotalcholesterol", "prehdl", "prealt", "yrdrugstart"
+  ))) %>%
+  rename(
+    `Drug Taken` = drugclass,
+    `Age, years` = agetx,
+    `Duration of diabetes, years` = t2dmduration,
+    `Ethnicity` = ethnicity,
+    `Index of multiple deprivation quintile` = imd5,
+    `Smoking status` = smoke,
+    `HbA1c (mmol/mol)` = prehba1c,
+    `Number of previous antihyperglycaemic drug classes` = drugline,
+    `Number of current antihyperglycaemic drug classes including the index drug initiation` = ncurrtx,
+    `Time of HbA1c outcome measure since drug initiation (months)` = hba1cmonth,
+    `HbA1c outcome (mmol/mol)` = posthba1cfinal,
+    `BMI (kg/m2)` = prebmi,
+    `eGFR (mL/min/1.73m2)` = preegfr,
+    `Total cholesterol (mmol/L)` = pretotalcholesterol,
+    `HDL cholesterol (mmol/L)` = prehdl,
+    `Alanine aminotransferase (IU/L)` = prealt,
+    `Year of drug start` = yrdrugstart
+  ) %>%
+  mutate(
+    `Drug Taken` = factor(`Drug Taken`, levels = c("Overall", "SGLT2", "GLP1", "DPP4", "SU", "TZD"), labels = c("Overall", "SGLT2i", "GLP-1RA", "DPP4i", "SU", "TZD")),
+    "BMI missing" = is.na(`BMI (kg/m2)`),
+    "eGFR missing" = is.na(`eGFR (mL/min/1.73m2)`),
+    "Total cholesterol missing" = is.na(`Total cholesterol (mmol/L)`),
+    "HDL missing" = is.na(`HDL cholesterol (mmol/L)`),
+    "Alanine aminotransferase missing" = is.na(`Alanine aminotransferase (IU/L)`)
+  )
+
+# Specify variables you want to summarize
+# All variables to summarize
+vars <- c(
+  "Age, years",
+  "Duration of diabetes, years",
+  "Ethnicity",
+  "Index of multiple deprivation quintile",
+  "Smoking status",
+  "BMI (kg/m2)",
+  "BMI missing",
+  "HbA1c (mmol/mol)",
+  "eGFR (mL/min/1.73m2)",
+  "eGFR missing",
+  "Total cholesterol (mmol/L)",
+  "Total cholesterol missing",
+  "HDL cholesterol (mmol/L)",
+  "HDL missing",
+  "Alanine aminotransferase (IU/L)",
+  "Alanine aminotransferase missing",
+  "Number of previous antihyperglycaemic drug classes",
+  "Number of current antihyperglycaemic drug classes including the index drug initiation",
+  "Year of drug start",
+  "Time of HbA1c outcome measure since drug initiation (months)",
+  "HbA1c outcome (mmol/mol)"
+)
+
+# Categorical variables
+catVars <- c(
+  "Drug Taken",
+  "Ethnicity",
+  "Index of multiple deprivation quintile",
+  "Smoking status",
+  "Number of previous antihyperglycaemic drug classes",
+  "Number of current antihyperglycaemic drug classes including the index drug initiation",
+  "BMI missing",
+  "eGFR missing",
+  "Total cholesterol missing",
+  "HDL missing",
+  "Alanine aminotransferase missing"
+)
+
+
+# Create the Table 1 overall and by drugclass
+table1 <- CreateTableOne(
+  vars = vars,
+  strata = "Drug Taken",
+  data = table_dataset,
+  factorVars = catVars,
+  includeNA = TRUE,
+  test = FALSE
+)
+
+# Convert TableOne for exporting
+table1_df <- print(
+  table1,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE,
+  includeOverall = TRUE
+)
+
+# Create table csv
+write.csv(table1_df, "Outputs/characteristics_females40y.csv")
+
+
+
+# Calibration of predicted response
+closed_loop_outcome <- closedtest_continuous_function(
+  cohort = "Injectable semaglutide cohort",
+  dataset = analysis_female40y,
+  original_model = m1.5.final,
+  outcome_name = "posthba1cfinal",
+  p_value = 0.05
+)
+## Intercept solely adjustment: -0.03 (-0.4, 0.34)
 
 
 # Find optimal drug ----
@@ -159,7 +296,7 @@ overall_benefit_calibration_rank1_summary <- cateval::compute_overall_benefit_pe
   outcome_var = "posthba1cfinal",
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("sex", "hba1c_group")
+  match.exact = c("hba1c_group")
 )
 
 overall_benefit_calibration_rank1 <- cateval::compute_overall_benefit(
@@ -169,7 +306,7 @@ overall_benefit_calibration_rank1 <- cateval::compute_overall_benefit(
   cal_groups = 10,
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("sex", "hba1c_group")
+  match.exact = c("hba1c_group")
 )
 
 
@@ -183,7 +320,7 @@ overall_benefit_calibration_tolerance_summary <- cateval::compute_overall_benefi
   conc_tolerance = 3,
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("sex", "hba1c_group")
+  match.exact = c("hba1c_group")
 )
 
 overall_benefit_calibration_tolerance3 <- cateval::compute_overall_benefit(
@@ -194,7 +331,7 @@ overall_benefit_calibration_tolerance3 <- cateval::compute_overall_benefit(
   cal_groups = 10,
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("sex", "hba1c_group")
+  match.exact = c("hba1c_group")
 )
 
 
@@ -209,9 +346,8 @@ unified_analysis_adj <- cateval::unified_validation(
   prediction_vars = paste0("pred.", c("SGLT2", "GLP1", "TZD", "SU", "DPP4")),
   outcome_var = "posthba1cfinal",
   cal_groups = c(3, 5, 10),
-  adjustment_var = c("t2dmduration", "prebmi", "prehba1c", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "sex", "smoke", "imd5", "ncurrtx", "drugline")
+  adjustment_var = c("t2dmduration", "prebmi", "prehba1c", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline")
 )
-
 
 
 
@@ -245,7 +381,7 @@ plot_tol3_optimal <- tolerance3_optimal %>%
   unlist() %>%
   cateval::optimal_drug_comparison_plot(groups = groups)
 
-pdf("Outputs/05.drug_combinations.pdf", width = 14, height = 6)
+pdf("Outputs/04.drug_combinations.pdf", width = 14, height = 6)
 plot_tol3_optimal &
   theme(
     plot.title = element_text(size = 18),
@@ -308,7 +444,7 @@ plot_best_drug_github <- patchwork::wrap_plots(
 
 
 
-pdf("Outputs/05.optimal_therapy_rank1.pdf", width = 10, height = 3.5)
+pdf("Outputs/04.optimal_therapy_rank1.pdf", width = 10, height = 3.5)
 plot_best_drug_github &
   theme(
     axis.text.y = element_text(size = 18),
@@ -341,7 +477,7 @@ plot_calibration_tol3 <- overall_benefit_calibration_tolerance3 %>%
   theme_minimal() +
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (3 mmol/mol tolerance, ", sum(overall_benefit_calibration_tolerance3$n), " matched pairs)"))
 
-pdf("Outputs/05.post_overall_calibration.pdf", width = 7, height = 5)
+pdf("Outputs/04.post_overall_calibration.pdf", width = 7, height = 5)
 plot_calibration_rank1 +
   theme(
     axis.title = element_text(size = 17),
@@ -370,6 +506,11 @@ drug_names <- c(
 
 ## Standard ----
 plot_drugpairs <- unified_analysis_adj %>%
+  filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "DPP4")) %>%
+  filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "TZD")) %>%
+  filter(!(n_groups %in% c(10) & drug1 == "SU" & drug2 == "DPP4")) %>%
+  filter(!(n_groups %in% c(5, 10) & drug1 == "TZD" & drug2 == "DPP4")) %>%
+  filter(!(n_groups %in% c(10) & drug1 == "SGLT2" & drug2 == "DPP4")) %>%
   mutate(
     drug1 = str_replace_all(drug1, drug_names),
     drug2 = str_replace_all(drug2, drug_names)
@@ -398,7 +539,7 @@ plot_drugpairs <- unified_analysis_adj %>%
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)")
 
 
-pdf("Outputs/05.drug_pair_standard.pdf", width = 12, height = 5)
+pdf("Outputs/04.drug_pair_standard.pdf", width = 12, height = 5)
 plot_drugpairs +
   theme(
     axis.title = element_text(size = 15),
