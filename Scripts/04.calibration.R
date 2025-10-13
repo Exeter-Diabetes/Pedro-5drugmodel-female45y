@@ -133,6 +133,9 @@ analysis_female40y <- analysis %>%
   filter(agetx <= 40) %>%
   filter(INS != 1)
 
+analysis_female40y_ins <- analysis %>%
+  filter(agetx <= 40)
+
 # Table of characteristics ----
 
 table_dataset <- analysis_edited %>%
@@ -348,10 +351,6 @@ unified_analysis_adj <- cateval::unified_validation(
   cal_groups = c(3, 5, 10),
   adjustment_var = c("t2dmduration", "prebmi", "prehba1c", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline")
 )
-
-
-
-
 
 
 # Plots ----
