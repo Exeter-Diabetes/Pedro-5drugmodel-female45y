@@ -155,12 +155,14 @@ table_dataset <- analysis_edited %>%
     remove = TRUE
   ) %>%
   mutate(
-    yrdrugstart = as.numeric(format(as.Date(dstartdate), "%Y"))
+    yrdrugstart = as.numeric(format(as.Date(dstartdate), "%Y")),
+    resphba1c = posthba1cfinal - prehba1c
   ) %>%
   select(all_of(c(
     "drugclass", "agetx", "t2dmduration", "ethnicity", "imd5", "smoke", "prehba1c",
-    "drugline", "ncurrtx", "hba1cmonth", "posthba1cfinal", "prebmi",
-    "preegfr", "pretotalcholesterol", "prehdl", "prealt", "yrdrugstart"
+    "drugline", "ncurrtx", "prebmi",
+    "preegfr", "pretotalcholesterol", "prehdl", "prealt", "yrdrugstart",
+    "hba1cmonth", "posthba1cfinal", "resphba1c"
   ))) %>%
   rename(
     `Drug Taken` = drugclass,
@@ -179,7 +181,8 @@ table_dataset <- analysis_edited %>%
     `Total cholesterol (mmol/L)` = pretotalcholesterol,
     `HDL cholesterol (mmol/L)` = prehdl,
     `Alanine aminotransferase (IU/L)` = prealt,
-    `Year of drug start` = yrdrugstart
+    `Year of drug start` = yrdrugstart,
+    `Response HbA1c (mmol/mol)` = resphba1c
   ) %>%
   mutate(
     `Drug Taken` = factor(`Drug Taken`, levels = c("Overall", "SGLT2", "GLP1", "DPP4", "SU", "TZD"), labels = c("Overall", "SGLT2i", "GLP-1RA", "DPP4i", "SU", "TZD")),
@@ -213,7 +216,8 @@ vars <- c(
   "Number of current antihyperglycaemic drug classes including the index drug initiation",
   "Year of drug start",
   "Time of HbA1c outcome measure since drug initiation (months)",
-  "HbA1c outcome (mmol/mol)"
+  "HbA1c outcome (mmol/mol)",
+  "Response HbA1c (mmol/mol)"
 )
 
 # Categorical variables
