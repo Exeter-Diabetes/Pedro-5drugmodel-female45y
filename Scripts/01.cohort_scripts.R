@@ -23,7 +23,7 @@ analysis = cprd$analysis("pedro_mm")
 ## Datasets
 
 #:-- All initiations post Jan 2019
-analysis_female40y <- t2d_1stinstance %>%
+analysis_female45y <- t2d_1stinstance %>%
   ## Exclusions based on type of drugsubstance: 
   ### SU - non-gliclazide
   ### TZD - rosiglitazone
@@ -70,7 +70,7 @@ analysis_female40y <- t2d_1stinstance %>%
   mutate(hba1cmonth_6 = datediff(posthba1c6mdate, dstartdate) / 30) %>%
   mutate(hba1cmonth = ifelse(is.na(hba1cmonth_12), hba1cmonth_6, hba1cmonth_12)) %>%
   filter(!is.na(posthba1cfinal)) %>%
-  analysis$cached("analysis_female40y", indexes=c("patid", "dstartdate", "drug_substance"))
+  analysis$cached("analysis_female45y", indexes=c("patid", "dstartdate", "drug_substance"))
 
 
 
