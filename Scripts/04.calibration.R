@@ -32,8 +32,8 @@ load("fivedrugmodel_5knot_share_20230823.Rdata")
 
 
 # set up dataset
-analysis_female40y_raw <- analysis_female40y_raw %>%
-  analysis$cached("analysis_female40y") %>%
+analysis_female45y_raw <- analysis_female45y_raw %>%
+  analysis$cached("analysis_female45y") %>%
   # select variables needed (to shorten the load time)
   select(
     patid, dstartdate, 
@@ -53,7 +53,7 @@ analysis_female40y_raw <- analysis_female40y_raw %>%
 
 # Pre-processing dataset ########################################
 
-analysis_edited <- analysis_female40y_raw %>%
+analysis_edited <- analysis_female45y_raw %>%
   mutate(
     pated = paste(patid, dstartdate, drug_class, sep = "."),
     sex = factor(gender, levels = c(1, 2), labels = c("Male", "Female")),
@@ -90,7 +90,7 @@ analysis_edited <- analysis_female40y_raw %>%
   as.data.frame() %>%
   # filter(INS != 1) %>%
   filter(sex == "Female") %>%
-  # filter(agetx <= 40) %>%
+  # filter(agetx <= 45) %>%
   filter(!(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear")))
 
 
@@ -129,21 +129,21 @@ analysis <- analysis %>%
       rename_with(~ str_replace(., "pred\\.mice\\.", "pred."))
   )
 
-analysis_female40y <- analysis %>%
-  filter(agetx <= 40) %>%
+analysis_female45y <- analysis %>%
+  filter(agetx <= 45) %>%
   filter(INS != 1)
 
-analysis_female40y_ins <- analysis %>%
-  filter(agetx <= 40)
+analysis_female45y_ins <- analysis %>%
+  filter(agetx <= 45)
 
 # Table of characteristics ----
 
 table_dataset <- analysis_edited %>%
-  filter(agetx <= 40) %>%
+  filter(agetx <= 45) %>%
   filter(INS != 1) %>%
   rbind(
     analysis_edited %>%
-      filter(agetx <= 40) %>%
+      filter(agetx <= 45) %>%
       filter(INS != 1) %>%
       mutate(drugclass = "Overall")
   ) %>%
@@ -257,24 +257,24 @@ table1_df <- print(
 )
 
 # Create table csv
-write.csv(table1_df, "Outputs/characteristics_females40y.csv")
+write.csv(table1_df, "Outputs/characteristics_females45y.csv")
 
 
 
 # Calibration of predicted response
 closed_loop_outcome <- closedtest_continuous_function(
   cohort = "Injectable semaglutide cohort",
-  dataset = analysis_female40y,
+  dataset = analysis_female45y,
   original_model = m1.5.final,
   outcome_name = "posthba1cfinal",
   p_value = 0.05
 )
-## Intercept solely adjustment: -0.03 (-0.4, 0.34)
+## Intercept solely adjustment: -0.09 (-0.33, 0.14)
 
 
 # Find optimal drug ----
 
-rank1_optimal <- analysis_female40y %>%
+rank1_optimal <- analysis_female45y %>%
   cateval::get_best_drugs(
     rank = 1,
     column_names = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
@@ -282,7 +282,7 @@ rank1_optimal <- analysis_female40y %>%
   ) %>%
   select(matches("rank1"))
 
-tolerance3_optimal <- analysis_female40y %>%
+tolerance3_optimal <- analysis_female45y %>%
   cateval::get_best_drugs(
     tolerance = 3,
     column_names = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
@@ -298,7 +298,7 @@ tolerance3_optimal <- analysis_female40y %>%
 ## Rank 1 ----
 
 overall_benefit_calibration_rank1_summary <- cateval::compute_overall_benefit_performance(
-  data = analysis_female40y %>% mutate(hba1c_group = ntile(prehba1c, 20)),
+  data = analysis_female45y %>% mutate(hba1c_group = ntile(prehba1c, 20)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
@@ -307,7 +307,7 @@ overall_benefit_calibration_rank1_summary <- cateval::compute_overall_benefit_pe
 )
 
 overall_benefit_calibration_rank1 <- cateval::compute_overall_benefit(
-  data = analysis_female40y %>% mutate(hba1c_group = ntile(prehba1c, 20)),
+  data = analysis_female45y %>% mutate(hba1c_group = ntile(prehba1c, 20)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   cal_groups = 10,
@@ -321,7 +321,7 @@ overall_benefit_calibration_rank1 <- cateval::compute_overall_benefit(
 
 
 overall_benefit_calibration_tolerance_summary <- cateval::compute_overall_benefit_performance(
-  data = analysis_female40y %>% mutate(hba1c_group = ntile(prehba1c, 10)),
+  data = analysis_female45y %>% mutate(hba1c_group = ntile(prehba1c, 10)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   conc_tolerance = 3,
@@ -331,7 +331,7 @@ overall_benefit_calibration_tolerance_summary <- cateval::compute_overall_benefi
 )
 
 overall_benefit_calibration_tolerance3 <- cateval::compute_overall_benefit(
-  data = analysis_female40y %>% mutate(hba1c_group = ntile(prehba1c, 10)),
+  data = analysis_female45y %>% mutate(hba1c_group = ntile(prehba1c, 10)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   conc_tolerance = 3,
@@ -347,7 +347,7 @@ overall_benefit_calibration_tolerance3 <- cateval::compute_overall_benefit(
 # Unified validation ########################################
 
 unified_analysis_adj <- cateval::unified_validation(
-  data = analysis_female40y, 
+  data = analysis_female45y, 
   drug_var = "drugclass",
   drugs = c("SGLT2", "GLP1", "TZD", "SU", "DPP4"),
   prediction_vars = paste0("pred.", c("SGLT2", "GLP1", "TZD", "SU", "DPP4")),
@@ -553,4 +553,76 @@ plot_drugpairs +
 dev.off()
 
 
+# BMI categories: Predicted vs Observed response ----
+
+# Create BMI categories
+analysis_female45y_bmi <- analysis_female45y %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: ≥40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: ≥40 kg/m²", "Missing"))
+  )
+
+# Calculate predicted and observed HbA1c for each drug by BMI category
+bmi_drug_response <- analysis_female45y_bmi %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  pivot_longer(
+    cols = starts_with("pred."),
+    names_to = "drug",
+    values_to = "pred_hba1c"
+  ) %>%
+  mutate(
+    drug = str_replace(drug, "pred\\.", ""),
+    drug = factor(drug, levels = c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
+    predicted_response = pred_hba1c - prehba1c
+  ) %>%
+  group_by(bmi_category, drug) %>%
+  summarise(
+    mean_predicted_response = mean(predicted_response, na.rm = TRUE),
+    n = n(),
+    .groups = "drop"
+  )
+
+# Add sample size to facet labels
+bmi_category_labels <- analysis_female45y_bmi %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  group_by(bmi_category) %>%
+  summarise(n_total = n(), .groups = "drop") %>%
+  mutate(bmi_label = paste0(bmi_category, "\n(n=", format(n_total, big.mark=","), ")"))
+
+bmi_drug_response <- bmi_drug_response %>%
+  left_join(bmi_category_labels %>% select(bmi_category, bmi_label), by = "bmi_category") %>%
+  mutate(bmi_category = factor(bmi_label, levels = bmi_category_labels$bmi_label)) %>%
+  select(-bmi_label)
+
+# Create plot
+plot_bmi_drug_response <- bmi_drug_response %>%
+  ggplot(aes(x = drug, y = mean_predicted_response, fill = drug)) +
+  geom_col(width = 0.7) +
+  facet_wrap(~bmi_category, ncol = 4) +
+  scale_fill_manual(
+    values = drug_colours_github,
+    labels = drug_names,
+    name = "Drug",
+    guide = "none"
+  ) +
+  theme_minimal() +
+  labs(
+    x = NULL,
+    y = "Predicted HbA1c response (mmol/mol)"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines")
+  )
+
+pdf("Outputs/04.bmi_drug_response.pdf", width = 8, height = 4)
+plot_bmi_drug_response
+dev.off()
 
