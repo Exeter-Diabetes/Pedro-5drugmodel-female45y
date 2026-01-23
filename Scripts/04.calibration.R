@@ -612,6 +612,7 @@ plot_bmi_drug_response <- bmi_drug_response %>%
     name = "Drug",
     guide = "none"
   ) +
+  scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
   theme_minimal() +
   labs(
     x = NULL,
@@ -622,7 +623,130 @@ plot_bmi_drug_response <- bmi_drug_response %>%
     panel.spacing = unit(1, "lines")
   )
 
-pdf("Outputs/04.bmi_drug_response.pdf", width = 8, height = 4)
+pdf("Outputs/04.bmi_drug_predicted_response.pdf", width = 8, height = 4)
 plot_bmi_drug_response
+dev.off()
+
+
+# Validation: Observed response by drug and BMI category ----
+
+# Calculate observed response for each drug and BMI category
+bmi_drug_observed <- analysis_female45y_bmi %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  mutate(
+    observed_response = posthba1cfinal - prehba1c
+  ) %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    mean_observed_response = mean(observed_response, na.rm = TRUE),
+    mean_baseline_hba1c = mean(prehba1c, na.rm = TRUE),
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass)
+
+# Add sample size labels to match predicted plot
+bmi_drug_observed <- bmi_drug_observed %>%
+  left_join(bmi_category_labels %>% select(bmi_category, bmi_label), by = "bmi_category") %>%
+  mutate(bmi_category = factor(bmi_label, levels = bmi_category_labels$bmi_label)) %>%
+  select(-bmi_label)
+
+# Create observed response plot
+plot_bmi_drug_observed <- bmi_drug_observed %>%
+  ggplot(aes(x = drug, y = mean_observed_response, fill = drug)) +
+  geom_col(width = 0.7) +
+  facet_wrap(~bmi_category, ncol = 4) +
+  scale_fill_manual(
+    values = drug_colours_github,
+    labels = drug_names,
+    name = "Drug",
+    guide = "none"
+  ) +
+  scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  theme_minimal() +
+  labs(
+    x = NULL,
+    y = "Observed HbA1c response (mmol/mol)"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines")
+  )
+
+pdf("Outputs/04.bmi_drug_observed_response.pdf", width = 8, height = 4)
+plot_bmi_drug_observed
+dev.off()
+
+# Check baseline HbA1c balance across drugs within BMI categories
+baseline_balance_check <- bmi_drug_observed %>%
+  select(bmi_category, drug, mean_baseline_hba1c) %>%
+  pivot_wider(names_from = drug, values_from = mean_baseline_hba1c, names_prefix = "baseline_")
+
+
+# Adjusted observed response (adjusting for baseline HbA1c) ----
+
+# Calculate adjusted mean observed response using linear model
+bmi_drug_observed_adj <- analysis_female45y_bmi %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  mutate(
+    observed_response = posthba1cfinal - prehba1c,
+    bmi_drug = paste(bmi_category, drugclass, sep = "_")
+  ) %>%
+  # Fit model adjusting for baseline HbA1c
+  {
+    model_adj <- lm(observed_response ~ prehba1c + bmi_drug - 1, data = .)
+    
+    # Get unique combinations
+    unique_combos <- distinct(., bmi_category, drugclass, bmi_drug)
+    
+    # Create prediction data at mean baseline HbA1c
+    mean_baseline <- mean(.$prehba1c, na.rm = TRUE)
+    
+    pred_data <- unique_combos %>%
+      mutate(prehba1c = mean_baseline)
+    
+    # Get adjusted predictions
+    pred_data$mean_observed_response_adj <- predict(model_adj, newdata = pred_data)
+    
+    # Also get sample sizes
+    sample_sizes <- group_by(., bmi_category, drugclass) %>%
+      summarise(n = n(), .groups = "drop")
+    
+    pred_data %>%
+      select(bmi_category, drugclass, mean_observed_response_adj) %>%
+      left_join(sample_sizes, by = c("bmi_category", "drugclass"))
+  } %>%
+  rename(drug = drugclass)
+
+# Add sample size labels to match predicted plot
+bmi_drug_observed_adj <- bmi_drug_observed_adj %>%
+  left_join(bmi_category_labels %>% select(bmi_category, bmi_label), by = "bmi_category") %>%
+  mutate(bmi_category = factor(bmi_label, levels = bmi_category_labels$bmi_label)) %>%
+  select(-bmi_label)
+
+# Create adjusted observed response plot
+plot_bmi_drug_observed_adj <- bmi_drug_observed_adj %>%
+  ggplot(aes(x = drug, y = mean_observed_response_adj, fill = drug)) +
+  geom_col(width = 0.7) +
+  facet_wrap(~bmi_category, ncol = 4) +
+  scale_fill_manual(
+    values = drug_colours_github,
+    labels = drug_names,
+    name = "Drug",
+    guide = "none"
+  ) +
+  scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  theme_minimal() +
+  labs(
+    x = NULL,
+    y = "Adjusted observed HbA1c response (mmol/mol)"
+  ) +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines")
+  )
+
+pdf("Outputs/04.bmi_drug_observed_response_adjusted.pdf", width = 8, height = 4)
+plot_bmi_drug_observed_adj
 dev.off()
 
