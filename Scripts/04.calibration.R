@@ -750,3 +750,36 @@ pdf("Outputs/04.bmi_drug_observed_response_adjusted.pdf", width = 8, height = 4)
 plot_bmi_drug_observed_adj
 dev.off()
 
+
+# Predicted vs observed side-by-side (per BMI facet) ----
+bmi_drug_pred_obs <- bind_rows(
+  bmi_drug_response %>%
+    transmute(bmi_category, drug, response = mean_predicted_response, type = "Predicted"),
+  bmi_drug_observed %>%
+    transmute(bmi_category, drug, response = mean_observed_response, type = "Observed")
+)
+
+plot_bmi_side_by_side <- bmi_drug_pred_obs %>%
+  ggplot(aes(x = drug, y = response, fill = type)) +
+  geom_col(position = position_dodge(width = 0.7), width = 0.6, color = "black", size = 0.1) +
+  facet_wrap(~bmi_category, ncol = 4) +
+  scale_fill_manual(
+    values = c(Predicted = "#a6cee3", Observed = "#1f78b4"),
+    name = NULL
+  ) +
+  scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  labs(
+    x = NULL,
+    y = "HbA1c response (mmol/mol)",
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+pdf("Outputs/04.bmi_drug_pred_vs_obs_side_by_side.pdf", width = 8, height = 4)
+plot_bmi_side_by_side
+dev.off()
+
