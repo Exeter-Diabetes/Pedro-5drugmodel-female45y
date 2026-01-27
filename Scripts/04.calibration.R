@@ -88,9 +88,9 @@ analysis_edited <- analysis_female45y_raw %>%
   )
   )) %>%
   as.data.frame() %>%
-  # filter(INS != 1) %>%
+  filter(INS != 1) %>%
   filter(sex == "Female") %>%
-  # filter(agetx <= 45) %>%
+  filter(agetx <= 45) %>%
   filter(!(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear")))
 
 
@@ -129,12 +129,8 @@ analysis <- analysis %>%
       rename_with(~ str_replace(., "pred\\.mice\\.", "pred."))
   )
 
-analysis_female45y <- analysis %>%
-  filter(agetx <= 45) %>%
-  filter(INS != 1)
+analysis_female45y <- analysis
 
-analysis_female45y_ins <- analysis %>%
-  filter(agetx <= 45)
 
 # Table of characteristics ----
 
