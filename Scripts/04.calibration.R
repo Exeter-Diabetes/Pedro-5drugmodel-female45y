@@ -556,22 +556,50 @@ dev.off()
 # BMI categories: Predicted vs Observed response ----
 
 # Create BMI categories
+
+# Create BMI categories and add observed response
 analysis_female45y_bmi <- analysis_female45y %>%
   mutate(
     bmi_category = case_when(
-      is.na(prebmi) ~ "Missing",
       prebmi < 30 ~ "BMI: <30 kg/m²",
       prebmi < 35 ~ "BMI: 30-<35 kg/m²",
       prebmi < 40 ~ "BMI: 35-<40 kg/m²",
       TRUE ~ "BMI: ≥40 kg/m²"
     ),
     bmi_category = factor(bmi_category, 
-                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: ≥40 kg/m²", "Missing"))
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: ≥40 kg/m²")),
+    observed_response = posthba1cfinal - prehba1c
   )
+
+# Table of characteristics by BMI category ----
+clinical_vars <- c(
+  "drugclass", # drug taken at the top
+  "agetx", "t2dmduration", "ethnicity", "imd5", "smoke", "prehba1c", "prebmi", "preegfr", "pretotalcholesterol", "prehdl", "prealt", "drugline", "ncurrtx", "hba1cmonth", "posthba1cfinal", "observed_response"
+)
+
+bmi_table <- CreateTableOne(
+  vars = clinical_vars,
+  strata = "bmi_category",
+  data = analysis_female45y_bmi,
+  factorVars = c("drugclass", "ethnicity", "imd5", "smoke", "drugline", "ncurrtx"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+bmi_table_df <- print(
+  bmi_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE,
+  includeOverall = FALSE
+)
+
+write.csv(bmi_table_df, "Outputs/characteristics_females45y_by_bmi.csv", row.names = TRUE)
 
 # Calculate predicted and observed HbA1c for each drug by BMI category
 bmi_drug_response <- analysis_female45y_bmi %>%
-  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  filter(!is.na(bmi_category)) %>%
   pivot_longer(
     cols = starts_with("pred."),
     names_to = "drug",
