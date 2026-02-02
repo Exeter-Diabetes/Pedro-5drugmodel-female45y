@@ -278,6 +278,23 @@ rank1_optimal <- analysis_female45y %>%
   ) %>%
   select(matches("rank1"))
 
+# Optimal drug breakdown
+rank1_optimal %>%
+  count(pred.rank1_drug_name) %>%
+  print()
+
+# benefit of concordant
+benefit_analysis_dataset <- analysis_female45y %>%
+  select(drugclass, posthba1cfinal, prehba1c) %>%
+  cbind(pred = rank1_optimal$pred.rank1_drug_name) %>%
+  mutate(
+    concordant = ifelse(drugclass == pred, "Concordant", "Discordant"),
+    resphba1c = posthba1cfinal - prehba1c
+  )
+
+benefit_analysis_model <- lm(resphba1c ~ concordant + prehba1c, data = benefit_analysis_dataset)
+
+
 tolerance3_optimal <- analysis_female45y %>%
   cateval::get_best_drugs(
     tolerance = 3,

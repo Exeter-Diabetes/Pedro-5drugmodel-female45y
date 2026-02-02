@@ -136,23 +136,26 @@ female45y_bmi_glp1 <- female45y_bmi %>%
     glp1_subgroup = case_when(
       drug_substance == "Low-dose semaglutide" ~ "Low-dose semaglutide",
       drug_substance == "Oral semaglutide" ~ "Oral semaglutide",
+      drug_substance == "Semaglutide, dose unclear" ~ NA_character_,
       TRUE ~ "Other GLP1"
     )
-  )
+  ) %>%
+  drop_na(glp1_subgroup)
 
 # Summarise observed response by GLP1 subgroup
 glp1_obs_response_summary <- female45y_bmi_glp1 %>%
   group_by(glp1_subgroup) %>%
   summarise(
     n = n(),
-    mean_observed_response = mean(observed_response, na.rm = TRUE),
-    sd_observed_response = sd(observed_response, na.rm = TRUE),
-    se_observed_response = sd_observed_response / sqrt(n),
+    mean_pre = mean(prehba1c, na.rm = TRUE),
+    sd_pre = sd(prehba1c, na.rm = TRUE),
+    mean_response = mean(observed_response, na.rm = TRUE),
+    sd_response = sd(observed_response, na.rm = TRUE),
     .groups = "drop"
   )
 
 # Print summary table
-print(glp1_obs_response_summary)
+print(glp1_obs_response_summary %>% t())
 
 # Model difference in observed response: low-dose semaglutide vs other GLP1s
 female45y_bmi_glp1_labeled <- female45y_bmi %>%
