@@ -241,7 +241,7 @@ dev.off()
 ## Plot of additional outcomes by BMI category and drug class
 
 ### Weight change
-weight_drug_observed <- analysis_edited %>%
+weight_bmi_data <- analysis_edited %>%
   filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
@@ -259,7 +259,14 @@ weight_drug_observed <- analysis_edited %>%
     analysis_additional_outcomes %>% 
       select(pated, preweight, postweightfinal), by = "pated"
   ) %>%
-  filter(!is.na(postweightfinal) & !is.na(preweight)) %>%
+  filter(!is.na(postweightfinal) & !is.na(preweight))
+
+# Get total n for each BMI category for weight plot
+weight_bmi_totals <- weight_bmi_data %>%
+  group_by(bmi_category) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+weight_drug_observed <- weight_bmi_data %>%
   group_by(bmi_category, drugclass) %>%
   summarise(
     n = n(),
@@ -271,28 +278,36 @@ weight_drug_observed <- analysis_edited %>%
   ) %>%
   rename(drug = drugclass)
 
+# Add facet labels with sample sizes
+weight_drug_observed <- weight_drug_observed %>%
+  left_join(weight_bmi_totals, by = "bmi_category") %>%
+  mutate(facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+         facet_label = factor(facet_label, levels = unique(paste0(levels(bmi_category), "\n(n=", prettyNum(weight_bmi_totals$total_n[match(levels(bmi_category), weight_bmi_totals$bmi_category)], big.mark=","), ")"))))
+
 ## Plot side-by-side
 plot_weight_changed <- weight_drug_observed %>%
-  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
-  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
   scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  facet_wrap(~facet_label, nrow = 1) +
   labs(
     x = NULL,
     y = "kg",
-    title = "Weight change",
-    subtitle = paste0("n=", format(sum(weight_drug_observed$n), big.mark = ","), " initiations")
+    title = "Weight change"
   ) +
   theme_minimal() +
   theme(
     axis.text.x = element_text(angle = 45, hjust = 1),
     panel.spacing = unit(1, "lines"),
-    legend.position = "bottom"
+    legend.position = "bottom",
+    strip.text = element_text(size = 10)
   )
 
 
 ### SBP change
-sbp_drug_observed <- analysis_edited %>%
+sbp_bmi_data <- analysis_edited %>%
   filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
@@ -310,7 +325,14 @@ sbp_drug_observed <- analysis_edited %>%
     analysis_additional_outcomes %>% 
       select(pated, presbp, postsbpfinal), by = "pated"
   ) %>%
-  filter(!is.na(postsbpfinal) & !is.na(presbp)) %>%
+  filter(!is.na(postsbpfinal) & !is.na(presbp))
+
+# Get total n for each BMI category for SBP plot
+sbp_bmi_totals <- sbp_bmi_data %>%
+  group_by(bmi_category) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+sbp_drug_observed <- sbp_bmi_data %>%
   group_by(bmi_category, drugclass) %>%
   summarise(
     n = n(),
@@ -322,28 +344,36 @@ sbp_drug_observed <- analysis_edited %>%
   ) %>%
   rename(drug = drugclass)
 
+# Add facet labels with sample sizes
+sbp_drug_observed <- sbp_drug_observed %>%
+  left_join(sbp_bmi_totals, by = "bmi_category") %>%
+  mutate(facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+         facet_label = factor(facet_label, levels = unique(paste0(levels(bmi_category), "\n(n=", prettyNum(sbp_bmi_totals$total_n[match(levels(bmi_category), sbp_bmi_totals$bmi_category)], big.mark=","), ")"))))
+
 ## Plot side-by-side
 plot_sbp_changed <- sbp_drug_observed %>%
-  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
-  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
   scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  facet_wrap(~facet_label, nrow = 1) +
   labs(
     x = NULL,
     y = "mmHg",
-    title = "Systolic blood pressure change",
-    subtitle = paste0("n=", format(sum(sbp_drug_observed$n), big.mark = ","), " initiations")
+    title = "Systolic blood pressure change"
   ) +
   theme_minimal() +
   theme(
     axis.text.x = element_text(angle = 45, hjust = 1),
     panel.spacing = unit(1, "lines"),
-    legend.position = "bottom"
+    legend.position = "bottom",
+    strip.text = element_text(size = 10)
   )
 
 
 ### Discontinuation (categorical outcome)
-discontinuation_drug_observed <- analysis_edited %>%
+discontinuation_bmi_data <- analysis_edited %>%
   filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
@@ -361,7 +391,14 @@ discontinuation_drug_observed <- analysis_edited %>%
     analysis_additional_outcomes %>% 
       select(pated, stopdrug_3m_3mFU), by = "pated"
   ) %>%
-  filter(!is.na(stopdrug_3m_3mFU)) %>%
+  filter(!is.na(stopdrug_3m_3mFU))
+
+# Get total n for each BMI category for discontinuation plot
+discontinuation_bmi_totals <- discontinuation_bmi_data %>%
+  group_by(bmi_category) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+discontinuation_drug_observed <- discontinuation_bmi_data %>%
   group_by(bmi_category, drugclass) %>%
   summarise(
     n = n(),
@@ -376,23 +413,31 @@ discontinuation_drug_observed <- analysis_edited %>%
   ) %>%
   rename(drug = drugclass)
 
+# Add facet labels with sample sizes
+discontinuation_drug_observed <- discontinuation_drug_observed %>%
+  left_join(discontinuation_bmi_totals, by = "bmi_category") %>%
+  mutate(facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+         facet_label = factor(facet_label, levels = unique(paste0(levels(bmi_category), "\n(n=", prettyNum(discontinuation_bmi_totals$total_n[match(levels(bmi_category), discontinuation_bmi_totals$bmi_category)], big.mark=","), ")"))))
+
 ## Plot side-by-side
 plot_discontinuation <- discontinuation_drug_observed %>%
-  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
-  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
   scale_fill_manual(values = drug_colours_github, name = NULL , labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  facet_wrap(~facet_label, nrow = 1) +
   labs(
     x = NULL,
     y = "%",
-    title = "Discontinuation within 3 months",
-    subtitle = paste0("n=", format(sum(discontinuation_drug_observed$n), big.mark = ","), " initiations")
+    title = "Discontinuation within 3 months"
   ) +
   theme_minimal() +
   theme(
     axis.text.x = element_text(angle = 45, hjust = 1),
     panel.spacing = unit(1, "lines"),
-    legend.position = "bottom"
+    legend.position = "bottom",
+    strip.text = element_text(size = 10)
   )
 
 ### DKA within 1 year (categorical outcome)
