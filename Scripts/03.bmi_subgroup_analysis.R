@@ -212,11 +212,13 @@ bmi_drug_hba1c_observed <- bmi_drug_hba1c_observed %>%
 
 ## Plot side-by-side
 plot_bmi_side_by_side <- bmi_drug_hba1c_observed %>%
-  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
-  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
-  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
   scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
   scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  facet_wrap(~facet_label, nrow = 1) +
   labs(
     x = NULL,
     y = "HbA1c response (mmol/mol)"
@@ -225,7 +227,8 @@ plot_bmi_side_by_side <- bmi_drug_hba1c_observed %>%
   theme(
     axis.text.x = element_text(angle = 45, hjust = 1),
     panel.spacing = unit(1, "lines"),
-    legend.position = "bottom"
+    legend.position = "bottom",
+    strip.text = element_text(size = 10)
   )
 
 pdf("Outputs/03.bmi_drug_obs_error_bar.pdf", width = 8, height = 4)
