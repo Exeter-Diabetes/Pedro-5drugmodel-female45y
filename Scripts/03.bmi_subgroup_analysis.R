@@ -1,0 +1,617 @@
+# BMI Subgroup Analysis
+
+
+# load libraries
+library(tidyverse)
+library(aurum)
+library(rms)
+library(mice)
+# remotes::install_github("PM-Cardoso/cateval")
+library(cateval)
+library(viridis)
+library(patchwork)
+library(tableone)
+
+
+# set up aurum
+cprd = CPRDData$new(cprdEnv = "diabetes-jun2024", cprdConf = "~/.aurum.yaml")
+analysis = cprd$analysis("pedro_mm")
+
+## functions ----
+is.integer64 <- function(x){
+  class(x)=="integer64"
+}
+
+# load model
+load("fivedrugmodel_5knot_share_20230823.Rdata")
+
+
+# set up dataset
+analysis_female45y_raw <- analysis_female45y_raw %>%
+  analysis$cached("analysis_female45y") %>%
+  # select variables needed (to shorten the load time)
+  select(
+    patid, dstartdate, drug_substance, drug_class,
+    gender, dstartdate_age,
+    t2dmduration, ethnicity_5cat,
+    imd_decile, smoking_cat,
+    prebmi, prehba1c, preegfr, pretotalcholesterol, prehdl, prealt,
+    drugline_all, MFN, SGLT2, GLP1, DPP4, TZD, SU, 
+    posthba1c12m, posthba1c12mdate, posthba1c6m, posthba1c6mdate,
+    postweight12m, postweight6m, preweight,
+    presbp, postsbp12m, postsbp6m,
+    stopdrug_3m_3mFU, postdrug_first_dka
+  ) %>%
+  collect() %>%
+  mutate(patid=as.character(patid)) %>%
+  mutate_if(is.integer64, as.integer) %>%
+  group_by(patid, dstartdate, drug_class) %>%
+  mutate(row = 1:n()) %>%
+  ungroup() %>%
+  filter(row == 1) %>%
+  select(-row)
+
+# final numbers for the secondary dataset
+nrow(analysis_female45y_raw)
+length(unique(analysis_female45y_raw$patid))
+
+
+# Pre-processing dataset ########################################
+
+analysis_edited <- analysis_female45y_raw %>%
+  mutate(
+    pated = paste(patid, dstartdate, drug_class, sep = "."),
+    sex = factor(gender, levels = c(1, 2), labels = c("Male", "Female")),
+    agetx = dstartdate_age,
+    ethnicity = ifelse(is.na(ethnicity_5cat), 5, ethnicity_5cat),
+    ethnicity = factor(ethnicity, levels = c(0:5), labels = c("White", "South Asian", "Black", "Other", "Mixed", "Missing")),
+    
+    smoke = ifelse(is.na(smoking_cat), "Not recorded", smoking_cat),
+    smoke = factor(smoke, levels = c("Non-smoker", "Active smoker", "Ex-smoker", "Not recorded")),
+    imd5 = ifelse(is.na(imd_decile), 5, imd_decile),
+    imd5 = factor(ceiling(imd5/2), levels = c(1, 2, 3, 4, 5), labels = c("1 (least)", "2", "3", "4", "5 (most)")),
+    
+    ncurrtx = MFN + SGLT2 + GLP1 + DPP4 + TZD + SU,
+    ncurrtx = ifelse(ncurrtx > 4, 4, ncurrtx),
+    ncurrtx = factor(ncurrtx, levels = c(1:4), labels = c("1", "2", "3", "4+")),
+    drugline = ifelse(drugline_all > 5, 5, drugline_all),
+    drugline = factor(drugline, levels = c(2:5), labels = c("2", "3", "4", "5+")),
+    drugclass = drug_class,
+    
+    posthba1cfinal = ifelse(is.na(posthba1c12m), posthba1c6m, posthba1c12m), # generating posthba1c
+# generating HbA1c month
+    hba1cmonth_12 = difftime(posthba1c12mdate, dstartdate) / 30,
+    hba1cmonth_6 = difftime(posthba1c6mdate, dstartdate) / 30,
+    hba1cmonth = ifelse(is.na(hba1cmonth_12), hba1cmonth_6, hba1cmonth_12)
+  ) %>%
+  select(all_of(c(
+    "pated", "agetx", "sex", "t2dmduration", "ethnicity",
+    "drug_substance", "drugclass",
+    "imd5", "smoke",
+    "prebmi", "prehba1c", "preegfr", "pretotalcholesterol", "prehdl", "prealt",
+    "drugline", "ncurrtx", "hba1cmonth",
+    "posthba1cfinal"
+  )
+  )) %>%
+  as.data.frame()
+
+
+analysis_additional_outcomes <- analysis_female45y_raw %>%
+  mutate(
+    pated = paste(patid, dstartdate, drug_class, sep = "."),
+    postweightfinal = ifelse(!is.na(postweight12m), postweight12m, postweight6m),
+    postsbpfinal = ifelse(!is.na(postsbp12m), postsbp12m, postsbp6m),
+    dka_within_1y = ifelse(!is.na(postdrug_first_dka) & as.numeric(difftime(postdrug_first_dka, dstartdate, units = "days")) <= 365, 1, 0)
+  ) %>%
+  select(pated, preweight, postweightfinal, presbp, postsbpfinal, stopdrug_3m_3mFU, dka_within_1y)
+
+## Table of characteristics for BMI subgroup analysis
+
+analysis_primaryoutcome_BMI <- analysis_edited %>%
+  filter(!is.na(posthba1cfinal)) %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
+    observed_response = posthba1cfinal - prehba1c,
+    # Missing data indicators for key variables
+    missing_agetx = as.numeric(is.na(agetx)),
+    missing_t2dmduration = as.numeric(is.na(t2dmduration)),
+    missing_prehba1c = as.numeric(is.na(prehba1c)),
+    missing_preegfr = as.numeric(is.na(preegfr)),
+    missing_pretotalcholesterol = as.numeric(is.na(pretotalcholesterol)),
+    missing_prehdl = as.numeric(is.na(prehdl)),
+    missing_prealt = as.numeric(is.na(prealt)),
+    # Observed response by drug class
+    observed_response_SGLT2 = ifelse(drugclass == "SGLT2", observed_response, NA),
+    observed_response_GLP1 = ifelse(drugclass == "GLP1", observed_response, NA),
+    observed_response_DPP4 = ifelse(drugclass == "DPP4", observed_response, NA),
+    observed_response_SU = ifelse(drugclass == "SU", observed_response, NA),
+    observed_response_TZD = ifelse(drugclass == "TZD", observed_response, NA)
+  )
+
+## Table of characteristics for BMI subgroup analysis
+clinical_vars <- c(
+  "drugclass",
+  "agetx", "missing_agetx", "t2dmduration", "missing_t2dmduration", "ethnicity", "imd5", "smoke", "prehba1c", "missing_prehba1c", "preegfr", "missing_preegfr", "pretotalcholesterol", "missing_pretotalcholesterol", "prehdl", "missing_prehdl", "prealt", "missing_prealt", "drugline", "ncurrtx", "hba1cmonth", "posthba1cfinal", "observed_response",
+  "observed_response_SGLT2", "observed_response_GLP1", "observed_response_DPP4", "observed_response_SU", "observed_response_TZD"
+)
+
+bmi_table <- CreateTableOne(
+  vars = clinical_vars,
+  strata = "bmi_category",
+  data = analysis_primaryoutcome_BMI,
+  factorVars = c("drugclass", "ethnicity", "imd5", "smoke", "drugline", "ncurrtx", "missing_agetx", "missing_t2dmduration", "missing_prehba1c", "missing_preegfr", "missing_pretotalcholesterol", "missing_prehdl", "missing_prealt"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+## Export table
+bmi_table_df <- print(
+  bmi_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE,
+  includeOverall = FALSE
+)
+write.csv(bmi_table_df, "Outputs/03.characteristics_females45y_by_bmi_preimputation.csv", row.names = TRUE)
+
+## Plot of observed outcomes by BMI category and drug class
+
+drug_names <- c(
+  "SGLT2" = "SGLT2i",
+  "GLP1"= "GLP-1RA",
+  "SU" = "SU",
+  "DPP4" = "DPP4i",
+  "TZD" = "TZD"
+)
+
+drug_colours_github <- c(
+  "SGLT2" = "#E69F00",
+  "GLP1"= "#56B4E9",
+  "SU" = "#CC79A7",
+  "DPP4" = "#0072B2",
+  "TZD" = "#D55E00"
+)
+
+## Observed response
+bmi_drug_hba1c_observed <- analysis_primaryoutcome_BMI %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    n = n(),
+    response = mean(observed_response, na.rm = TRUE),
+    se = sd(observed_response, na.rm = TRUE) / sqrt(sum(!is.na(observed_response))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass) %>%
+  mutate(ci_low = ifelse(ci_low > 0, 0, ci_low),
+         ci_high = ifelse(ci_high > 0, 0, ci_high)
+  )
+
+# Get total n for each BMI category
+bmi_totals <- analysis_primaryoutcome_BMI %>%
+  group_by(bmi_category) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+# Add total n to the observed response data and create facet labels
+bmi_drug_hba1c_observed <- bmi_drug_hba1c_observed %>%
+  left_join(bmi_totals, by = "bmi_category") %>%
+  mutate(facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+         facet_label = factor(facet_label, levels = unique(facet_label[order(as.numeric(bmi_category))])))
+
+## Plot side-by-side
+plot_bmi_side_by_side <- bmi_drug_hba1c_observed %>%
+  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  labs(
+    x = NULL,
+    y = "HbA1c response (mmol/mol)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+pdf("Outputs/03.bmi_drug_obs_error_bar.pdf", width = 8, height = 4)
+print(plot_bmi_side_by_side)
+dev.off()
+
+
+
+
+## Plot of additional outcomes by BMI category and drug class
+
+### Weight change
+weight_drug_observed <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
+  ) %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  left_join(
+    analysis_additional_outcomes %>% 
+      select(pated, preweight, postweightfinal), by = "pated"
+  ) %>%
+  filter(!is.na(postweightfinal) & !is.na(preweight)) %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    n = n(),
+    response = mean(postweightfinal - preweight, na.rm = TRUE),
+    se = sd(postweightfinal - preweight, na.rm = TRUE) / sqrt(sum(!is.na(postweightfinal - preweight))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass)
+
+## Plot side-by-side
+plot_weight_changed <- weight_drug_observed %>%
+  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  labs(
+    x = NULL,
+    y = "kg",
+    title = "Weight change",
+    subtitle = paste0("n=", format(sum(weight_drug_observed$n), big.mark = ","), " initiations")
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+
+### SBP change
+sbp_drug_observed <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
+  ) %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  left_join(
+    analysis_additional_outcomes %>% 
+      select(pated, presbp, postsbpfinal), by = "pated"
+  ) %>%
+  filter(!is.na(postsbpfinal) & !is.na(presbp)) %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    n = n(),
+    response = mean(postsbpfinal - presbp, na.rm = TRUE),
+    se = sd(postsbpfinal - presbp, na.rm = TRUE) / sqrt(sum(!is.na(postsbpfinal - presbp))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass)
+
+## Plot side-by-side
+plot_sbp_changed <- sbp_drug_observed %>%
+  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  labs(
+    x = NULL,
+    y = "mmHg",
+    title = "Systolic blood pressure change",
+    subtitle = paste0("n=", format(sum(sbp_drug_observed$n), big.mark = ","), " initiations")
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+
+### Discontinuation (categorical outcome)
+discontinuation_drug_observed <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
+  ) %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  left_join(
+    analysis_additional_outcomes %>% 
+      select(pated, stopdrug_3m_3mFU), by = "pated"
+  ) %>%
+  filter(!is.na(stopdrug_3m_3mFU)) %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    n = n(),
+    n_events = sum(stopdrug_3m_3mFU, na.rm = TRUE),
+    proportion = mean(stopdrug_3m_3mFU, na.rm = TRUE),
+    response = proportion * 100,
+    se_proportion = sqrt(proportion * (1 - proportion) / n),
+    se = se_proportion * 100,
+    ci_low = pmax(0, response - 1.96 * se),
+    ci_high = pmin(100, response + 1.96 * se),
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass)
+
+## Plot side-by-side
+plot_discontinuation <- discontinuation_drug_observed %>%
+  ggplot(aes(x = bmi_category, y = response, fill = drug)) +
+  geom_col(position = position_dodge(width = 0.8), width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, position = position_dodge(width = 0.8), linewidth = 0.8, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL , labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  labs(
+    x = NULL,
+    y = "%",
+    title = "Discontinuation within 3 months",
+    subtitle = paste0("n=", format(sum(discontinuation_drug_observed$n), big.mark = ","), " initiations")
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+### DKA within 1 year (categorical outcome)
+dka_drug_observed <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  left_join(
+    analysis_additional_outcomes %>% 
+      select(pated, dka_within_1y), by = "pated"
+  ) %>%
+  filter(!is.na(dka_within_1y)) %>%
+  group_by(drugclass) %>%
+  summarise(
+    n = n(),
+    n_events = sum(dka_within_1y, na.rm = TRUE),
+    proportion = mean(dka_within_1y, na.rm = TRUE),
+    response = proportion * 100,
+    se_proportion = sqrt(proportion * (1 - proportion) / n),
+    se = se_proportion * 100,
+    ci_low = pmax(0, response - 1.96 * se),
+    ci_high = pmin(100, response + 1.96 * se),
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass)
+
+## Plot side-by-side
+plot_dka_within_1y <- dka_drug_observed %>%
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL , labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  labs(
+    x = NULL,
+    y = "%",
+    title = "DKA within 1 year",
+    subtitle = paste0("n=", format(sum(dka_drug_observed$n), big.mark = ","), " initiations")
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+
+
+# Combine and save plots
+combined_outcomes_plot <- (plot_weight_changed + plot_sbp_changed) / 
+                          (plot_discontinuation + plot_dka_within_1y) +
+  plot_layout(guides = "collect") &
+  theme(
+    legend.position = "bottom",
+    axis.text.y = element_text(size = 14)
+  )
+
+pdf("Outputs/03.bmi_outcomes_combined.pdf", width = 12, height = 8)
+print(combined_outcomes_plot)
+dev.off()
+
+
+
+
+# Imputation of missing data #########################################
+
+
+vars_to_exclude <- c("pated", "drug_substance", "drugclass", "hba1cmonth", "posthba1cfinal")
+
+# Filter to only those that actually exist in your dataset
+vars_to_exclude <- vars_to_exclude[vars_to_exclude %in% names(analysis_edited)]
+
+# Create dataset for imputation (excluding specified variables)
+vars_to_impute <- setdiff(names(analysis_edited), vars_to_exclude)
+data_for_imputation <- analysis_edited[, vars_to_impute]
+
+# Identify which values are missing in the dataset to be imputed
+missing_indicator <- is.na(data_for_imputation)
+
+# Perform multiple imputation (m=20 imputed datasets)
+mice_m = 3; mice_maxit = 3
+imputed_data <- mice(data_for_imputation, m = mice_m, method = 'pmm', maxit = mice_maxit, seed = 500, printFlag = TRUE)
+
+# Extract all imputed datasets and calculate mean of imputed values
+# Start with a copy of the imputed data
+analysis_dataset_complete <- data_for_imputation
+
+# For each variable with missing data, replace with mean of imputed values
+for (var in names(data_for_imputation)) {
+  if (any(missing_indicator[, var])) {
+    # Extract imputed values for this variable across all m imputations
+    imputed_values <- sapply(1:mice_m, function(i) {
+      complete(imputed_data, action = i)[[var]]
+    })
+    # Calculate row-wise mean of imputed values
+    mean_imputed <- rowMeans(imputed_values)
+    # Replace missing values in original data with mean imputed values
+    analysis_dataset_complete[missing_indicator[, var], var] <- mean_imputed[missing_indicator[, var]]
+  }
+}
+
+# Add back the excluded variables
+for (var in vars_to_exclude) {
+  analysis_dataset_complete[[var]] <- analysis_edited[[var]]
+}
+
+analysis_imputed <- analysis_dataset_complete
+
+
+
+# Analysis of HbA1c #########################################
+
+analysis_primaryoutcome <- analysis_imputed %>%
+  filter(!is.na(posthba1cfinal))
+
+# number of patients
+nrow(analysis_primaryoutcome)
+length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+
+analysis_primaryoutcome <- analysis_primaryoutcome %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide"))
+
+# number of patients
+nrow(analysis_primaryoutcome)
+length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+
+
+# predictions from the model
+analysis_primaryoutcome <- analysis_primaryoutcome %>%
+  mutate(
+    pred.SGLT2 = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "SGLT2")),
+    pred.GLP1 = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "GLP1")),
+    pred.DPP4 = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "DPP4")),
+    pred.SU = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "SU")),
+    pred.TZD = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "TZD"))
+  )
+
+
+# Predicted optimal therapy #########################################
+
+
+# Find optimal drug ----
+
+rank1_optimal <- analysis_primaryoutcome %>%
+  cateval::get_best_drugs(
+    rank = 1,
+    column_names = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
+    final_var_name = "pred."
+  ) %>%
+  select(matches("rank1"))
+
+
+tolerance3_optimal <- analysis_primaryoutcome %>%
+  cateval::get_best_drugs(
+    tolerance = 3,
+    column_names = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
+    final_var_name = "pred."
+  ) %>%
+  select(matches("within"))
+
+
+# Breakdown of rank 1 optimal drug by bmi categories
+rank1_bmi_subgroups <- analysis_primaryoutcome %>%
+  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²")),
+  ) %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  group_by(bmi_category, pred.rank1_drug_name) %>%
+  summarise(
+    n = n(),
+    .groups = "drop"
+  ) %>%
+  group_by(bmi_category) %>%
+  mutate(
+    total_n = sum(n),
+    proportion = n / total_n * 100
+  ) %>%
+  ungroup()
+
+base_bmi_levels <- levels(rank1_bmi_subgroups$bmi_category)
+
+overall_rank1 <- analysis_primaryoutcome %>%
+  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
+  group_by(pred.rank1_drug_name) %>%
+  summarise(n = n(), .groups = "drop") %>%
+  mutate(
+    total_n = sum(n),
+    proportion = n / total_n * 100,
+    bmi_category = "Overall"
+  )
+
+rank1_bmi_subgroups <- bind_rows(rank1_bmi_subgroups, overall_rank1) %>%
+  mutate(bmi_category = factor(bmi_category, levels = c(base_bmi_levels, "Overall")))
+
+# Plot of optimal drug by BMI category
+plot_optimal_drug_bmi <- rank1_bmi_subgroups %>%
+  ggplot(aes(y = bmi_category, x = proportion, fill = pred.rank1_drug_name)) +
+  geom_col(position = "stack", width = 0.7, color = "black", size = 0.1) + 
+  scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD"), drop = FALSE) +
+  scale_y_discrete(limits = c(rev(base_bmi_levels), "Overall")) +
+  labs(
+    x = "Proportion (%)",
+    y = NULL
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(size = 16),
+    axis.text.y = element_text(size = 16),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+pdf("Outputs/03.optimal_drug_by_bmi.pdf", width = 8, height = 5)
+print(plot_optimal_drug_bmi)
+dev.off()
+
+
+
