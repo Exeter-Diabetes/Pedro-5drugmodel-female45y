@@ -1,5 +1,4 @@
-
-# Initial set-up ###########################################
+# Model calibration
 
 # load libraries
 library(tidyverse)
@@ -149,6 +148,13 @@ analysis_primaryoutcome <- analysis_imputed %>%
 nrow(analysis_primaryoutcome)
 length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
 
+analysis_primaryoutcome <- analysis_primaryoutcome %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide"))
+
+# number of patients
+nrow(analysis_primaryoutcome)
+length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+
 
 # predictions from the model
 analysis_primaryoutcome <- analysis_primaryoutcome %>%
@@ -178,23 +184,6 @@ rank1_optimal <- analysis_primaryoutcome %>%
 rank1_optimal %>%
   count(pred.rank1_drug_name) %>%
   print()
-
-# benefit of concordant
-benefit_analysis_dataset <- analysis_primaryoutcome %>%
-  select(drugclass, posthba1cfinal, prehba1c) %>%
-  cbind(pred = rank1_optimal$pred.rank1_drug_name) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred, "Concordant", "Discordant"),
-    resphba1c = posthba1cfinal - prehba1c
-  )
-
-benefit_analysis_model <- lm(resphba1c ~ concordant + prehba1c, data = benefit_analysis_dataset)
-#          (Intercept) concordantDiscordant             prehba1c 
-#           18.5991639            4.8529167           -0.4104806
-#                           2.5 %     97.5 %
-# (Intercept)          17.1491652 20.0491626
-# concordantDiscordant  4.2360751  5.4697583
-# prehba1c             -0.4280183 -0.3929429
 
 
 tolerance3_optimal <- analysis_primaryoutcome %>%
@@ -231,6 +220,17 @@ overall_benefit_calibration_rank1 <- cateval::compute_overall_benefit(
   match.exact = c("hba1c_group")
 )
 
+overall_benefit_calibration_rank1_estimate_value <- cateval::compute_overall_benefit(
+  data = analysis_primaryoutcome %>% mutate(hba1c_group = ntile(prehba1c, 20)),
+  drug_var = "drugclass",
+  outcome_var = "posthba1cfinal",
+  cal_groups = 1,
+  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
+  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
+  match.exact = c("hba1c_group")
+)
+#       mean     coef coef_low coef_high n_groups    n
+# 1 5.949467 5.092538 4.268671  5.916406        1 2496
 
 
 
