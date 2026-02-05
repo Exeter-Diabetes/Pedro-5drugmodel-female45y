@@ -159,10 +159,30 @@ bmi_table_df <- print(
   showAllLevels = TRUE,
   quote = FALSE,
   noSpaces = TRUE,
-  includeNA = TRUE,
-  includeOverall = FALSE
+  includeNA = TRUE
 )
-write.csv(bmi_table_df, "Outputs/03.characteristics_females45y_by_bmi_preimputation.csv", row.names = TRUE)
+
+# Add overall column manually
+overall_table <- CreateTableOne(
+  vars = clinical_vars,
+  data = analysis_primaryoutcome_BMI,
+  factorVars = c("drugclass", "ethnicity", "imd5", "smoke", "drugline", "ncurrtx", "missing_agetx", "missing_t2dmduration", "missing_prehba1c", "missing_preegfr", "missing_pretotalcholesterol", "missing_prehdl", "missing_prealt"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+overall_table_df <- print(
+  overall_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE
+)
+
+# Combine tables
+bmi_table_combined <- cbind(bmi_table_df, Overall = overall_table_df)
+
+write.csv(bmi_table_combined, "Outputs/03.characteristics_females45y_by_bmi_preimputation.csv", row.names = TRUE)
 
 ## Plot of observed outcomes by BMI category and drug class
 
