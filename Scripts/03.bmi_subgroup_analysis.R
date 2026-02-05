@@ -762,20 +762,20 @@ tolerance3_optimal <- analysis_primaryoutcome %>%
 
 
 # Breakdown of rank 1 optimal drug by bmi categories
-rank1_bmi_subgroups <- analysis_primaryoutcome %>%
-  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
-  mutate(
-    bmi_category = case_when(
-      is.na(prebmi) ~ "Missing",
-      prebmi < 30 ~ "BMI: <30 kg/m²",
-      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
-      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
-      TRUE ~ "BMI: >=40 kg/m²"
-    ),
-    bmi_category = factor(bmi_category, 
-                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²")),
+# Use pre-imputation BMI categories and append model predictions
+rank1_bmi_subgroups <- analysis_primaryoutcome_BMI %>%
+  select(pated, bmi_category) %>%
+  left_join(
+    analysis_primaryoutcome %>% 
+      select(pated) %>%
+      cbind(rank1_optimal %>% select(pred.rank1_drug_name)),
+    by = "pated"
   ) %>%
-  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  mutate(
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing"))
+  ) %>%
+  filter(!is.na(pred.rank1_drug_name)) %>%
   group_by(bmi_category, pred.rank1_drug_name) %>%
   summarise(
     n = n(),
@@ -803,12 +803,52 @@ overall_rank1 <- analysis_primaryoutcome %>%
 rank1_bmi_subgroups <- bind_rows(rank1_bmi_subgroups, overall_rank1) %>%
   mutate(bmi_category = factor(bmi_category, levels = c(base_bmi_levels, "Overall")))
 
-# Plot of optimal drug by BMI category
+# Create table with BMI categories as columns and drug classes as rows
+# Get total n for each BMI category
+bmi_totals_table <- rank1_bmi_subgroups %>%
+  select(bmi_category, total_n) %>%
+  distinct()
+
+rank1_table <- rank1_bmi_subgroups %>%
+  mutate(
+    n_percent = paste0(n, " (", sprintf("%.1f", proportion), "%)"),
+    pred.rank1_drug_name = factor(pred.rank1_drug_name, 
+                                   levels = c("SGLT2", "GLP1", "DPP4", "SU", "TZD"))
+  ) %>%
+  select(bmi_category, pred.rank1_drug_name, n_percent) %>%
+  pivot_wider(
+    names_from = bmi_category,
+    values_from = n_percent,
+    values_fill = "0 (0.0%)"
+  ) %>%
+  arrange(pred.rank1_drug_name) %>%
+  rename(`Optimal therapy` = pred.rank1_drug_name)
+
+# Create n row
+n_row <- bmi_totals_table %>%
+  mutate(n_formatted = as.character(total_n)) %>%
+  select(bmi_category, n_formatted) %>%
+  pivot_wider(
+    names_from = bmi_category,
+    values_from = n_formatted
+  ) %>%
+  mutate(`Optimal therapy` = "n", .before = 1)
+
+# Combine n row with drug rows
+rank1_table <- bind_rows(n_row, rank1_table)
+
+# Export table
+write.csv(rank1_table, "Outputs/03.optimal_drug_by_bmi_table.csv", row.names = FALSE)
+
+# Plot of optimal drug by BMI category (excluding Missing)
+plot_bmi_levels <- c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²")
+
 plot_optimal_drug_bmi <- rank1_bmi_subgroups %>%
+  filter(bmi_category != "Missing") %>%
   ggplot(aes(y = bmi_category, x = proportion, fill = pred.rank1_drug_name)) +
   geom_col(position = "stack", width = 0.7, color = "black", size = 0.1) + 
   scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD"), drop = FALSE) +
-  scale_y_discrete(limits = c(rev(base_bmi_levels), "Overall")) +
+  scale_y_discrete(limits = c(rev(plot_bmi_levels), "Overall")) +
   labs(
     x = "Proportion (%)",
     y = NULL
