@@ -260,6 +260,107 @@ dev.off()
 
 ## Plot of additional outcomes by BMI category and drug class
 
+
+### Table of characteristics for secondary outcomes by BMI category
+
+analysis_secondaryoutcomes <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  left_join(analysis_additional_outcomes, by = "pated") %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
+    weight_response = postweightfinal - preweight,
+    sbp_response = postsbpfinal - presbp,
+    # Missing data indicators
+    missing_preweight = as.numeric(is.na(preweight)),
+    missing_postweight = as.numeric(is.na(postweightfinal)),
+    missing_presbp = as.numeric(is.na(presbp)),
+    missing_postsbp = as.numeric(is.na(postsbpfinal)),
+    missing_discontinuation = as.numeric(is.na(stopdrug_3m_3mFU)),
+    # Weight response by drug class
+    weight_response_SGLT2 = ifelse(drugclass == "SGLT2", weight_response, NA),
+    weight_response_GLP1 = ifelse(drugclass == "GLP1", weight_response, NA),
+    weight_response_DPP4 = ifelse(drugclass == "DPP4", weight_response, NA),
+    weight_response_SU = ifelse(drugclass == "SU", weight_response, NA),
+    weight_response_TZD = ifelse(drugclass == "TZD", weight_response, NA),
+    # SBP response by drug class
+    sbp_response_SGLT2 = ifelse(drugclass == "SGLT2", sbp_response, NA),
+    sbp_response_GLP1 = ifelse(drugclass == "GLP1", sbp_response, NA),
+    sbp_response_DPP4 = ifelse(drugclass == "DPP4", sbp_response, NA),
+    sbp_response_SU = ifelse(drugclass == "SU", sbp_response, NA),
+    sbp_response_TZD = ifelse(drugclass == "TZD", sbp_response, NA),
+    # Discontinuation by drug class
+    discontinuation_SGLT2 = ifelse(drugclass == "SGLT2", stopdrug_3m_3mFU, NA),
+    discontinuation_GLP1 = ifelse(drugclass == "GLP1", stopdrug_3m_3mFU, NA),
+    discontinuation_DPP4 = ifelse(drugclass == "DPP4", stopdrug_3m_3mFU, NA),
+    discontinuation_SU = ifelse(drugclass == "SU", stopdrug_3m_3mFU, NA),
+    discontinuation_TZD = ifelse(drugclass == "TZD", stopdrug_3m_3mFU, NA)
+  )
+
+## Table of characteristics for secondary outcomes
+secondary_vars <- c(
+  "drugclass",
+  "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response",
+  "weight_response_SGLT2", "weight_response_GLP1", "weight_response_DPP4", "weight_response_SU", "weight_response_TZD",
+  "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response",
+  "sbp_response_SGLT2", "sbp_response_GLP1", "sbp_response_DPP4", "sbp_response_SU", "sbp_response_TZD",
+  "stopdrug_3m_3mFU", "missing_discontinuation",
+  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD",
+  "dka_within_1y"
+)
+
+secondary_table <- CreateTableOne(
+  vars = secondary_vars,
+  strata = "bmi_category",
+  data = analysis_secondaryoutcomes,
+  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp", 
+                 "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y",
+                 "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+## Export table
+secondary_table_df <- print(
+  secondary_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE
+)
+
+# Add overall column manually
+secondary_overall_table <- CreateTableOne(
+  vars = secondary_vars,
+  data = analysis_secondaryoutcomes,
+  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp", 
+                 "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y",
+                 "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+secondary_overall_table_df <- print(
+  secondary_overall_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE
+)
+
+# Combine tables
+secondary_table_combined <- cbind(secondary_table_df, Overall = secondary_overall_table_df)
+
+write.csv(secondary_table_combined, "Outputs/03.secondary_outcomes_by_bmi.csv", row.names = TRUE)
+
+
 ### Weight change
 weight_bmi_data <- analysis_edited %>%
   filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
