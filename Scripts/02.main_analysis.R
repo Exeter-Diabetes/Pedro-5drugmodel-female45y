@@ -92,6 +92,65 @@ analysis_edited <- analysis_female45y_raw %>%
   as.data.frame()
 
 
+# Characteristics table by drug class (pre-imputation) #########################################
+
+analysis_edited_drugclass <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  mutate(
+    observed_response = posthba1cfinal - prehba1c,
+    # Missing data indicators for key variables
+    missing_agetx = as.numeric(is.na(agetx)),
+    missing_t2dmduration = as.numeric(is.na(t2dmduration)),
+    missing_prehba1c = as.numeric(is.na(prehba1c)),
+    missing_prebmi = as.numeric(is.na(prebmi)),
+    missing_preegfr = as.numeric(is.na(preegfr)),
+    missing_pretotalcholesterol = as.numeric(is.na(pretotalcholesterol)),
+    missing_prehdl = as.numeric(is.na(prehdl)),
+    missing_prealt = as.numeric(is.na(prealt)),
+    missing_posthba1cfinal = as.numeric(is.na(posthba1cfinal))
+  )
+
+## Table of characteristics stratified by drug class
+drugclass_vars <- c(
+  "agetx", "missing_agetx", 
+  "t2dmduration", "missing_t2dmduration", 
+  "ethnicity", "imd5", "smoke", 
+  "prebmi", "missing_prebmi",
+  "prehba1c", "missing_prehba1c", 
+  "preegfr", "missing_preegfr", 
+  "pretotalcholesterol", "missing_pretotalcholesterol", 
+  "prehdl", "missing_prehdl", 
+  "prealt", "missing_prealt", 
+  "drugline", "ncurrtx", 
+  "hba1cmonth", 
+  "posthba1cfinal", "missing_posthba1cfinal",
+  "observed_response"
+)
+
+drugclass_table <- CreateTableOne(
+  vars = drugclass_vars,
+  strata = "drugclass",
+  data = analysis_edited_drugclass,
+  factorVars = c("ethnicity", "imd5", "smoke", "drugline", "ncurrtx", 
+                 "missing_agetx", "missing_t2dmduration", "missing_prehba1c", 
+                 "missing_prebmi", "missing_preegfr", "missing_pretotalcholesterol", 
+                 "missing_prehdl", "missing_prealt", "missing_posthba1cfinal"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+## Export table
+drugclass_table_df <- print(
+  drugclass_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE,
+  includeOverall = TRUE
+)
+write.csv(drugclass_table_df, "Outputs/02.secondary_analysis_without_sema.csv", row.names = TRUE)
+
+
 # Imputation of missing data #########################################
 
 
@@ -185,6 +244,15 @@ rank1_optimal %>%
   count(pred.rank1_drug_name) %>%
   print()
 
+analysis_primaryoutcome %>%
+  select(drugclass) %>%
+  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
+  mutate(
+    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
+  ) %>%
+  select(concordant) %>%
+  table() %>%
+  prop.table()
 
 tolerance3_optimal <- analysis_primaryoutcome %>%
   cateval::get_best_drugs(
@@ -356,7 +424,7 @@ plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
   geom_errorbar() +
   geom_smooth(method = "lm", formula = y ~ poly(x, 3), se = TRUE) +
   theme_minimal() +
-  labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n), " matched pairs)"))
+  labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n)/2, " matched pairs)"))
 
 pdf("Outputs/02.post_overall_calibration.pdf", width = 7, height = 5)
 plot_calibration_rank1 +
