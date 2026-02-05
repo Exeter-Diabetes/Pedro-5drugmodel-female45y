@@ -40,7 +40,7 @@ analysis_female45y_raw <- analysis_female45y_raw %>%
     posthba1c12m, posthba1c12mdate, posthba1c6m, posthba1c6mdate,
     postweight12m, postweight6m, preweight,
     presbp, postsbp12m, postsbp6m,
-    stopdrug_3m_3mFU, postdrug_first_dka
+    stopdrug_3m_3mFU, postdrug_first_dka, postdrug_first_hypoglycaemia
   ) %>%
   collect() %>%
   mutate(patid=as.character(patid)) %>%
@@ -101,9 +101,10 @@ analysis_additional_outcomes <- analysis_female45y_raw %>%
     pated = paste(patid, dstartdate, drug_class, sep = "."),
     postweightfinal = ifelse(!is.na(postweight12m), postweight12m, postweight6m),
     postsbpfinal = ifelse(!is.na(postsbp12m), postsbp12m, postsbp6m),
-    dka_within_1y = ifelse(!is.na(postdrug_first_dka) & as.numeric(difftime(postdrug_first_dka, dstartdate, units = "days")) <= 365, 1, 0)
+    dka_within_1y = ifelse(!is.na(postdrug_first_dka) & as.numeric(difftime(postdrug_first_dka, dstartdate, units = "days")) <= 365, 1, 0),
+    hypoglycaemia_within_1y = ifelse(!is.na(postdrug_first_hypoglycaemia) & as.numeric(difftime(postdrug_first_hypoglycaemia, dstartdate, units = "days")) <= 365, 1, 0)
   ) %>%
-  select(pated, preweight, postweightfinal, presbp, postsbpfinal, stopdrug_3m_3mFU, dka_within_1y)
+  select(pated, preweight, postweightfinal, presbp, postsbpfinal, stopdrug_3m_3mFU, dka_within_1y, hypoglycaemia_within_1y)
 
 ## Table of characteristics for BMI subgroup analysis
 
@@ -313,7 +314,7 @@ secondary_vars <- c(
   "sbp_response_SGLT2", "sbp_response_GLP1", "sbp_response_DPP4", "sbp_response_SU", "sbp_response_TZD",
   "stopdrug_3m_3mFU", "missing_discontinuation",
   "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD",
-  "dka_within_1y"
+  "dka_within_1y", "hypoglycaemia_within_1y"
 )
 
 secondary_table <- CreateTableOne(
@@ -321,7 +322,7 @@ secondary_table <- CreateTableOne(
   strata = "bmi_category",
   data = analysis_secondaryoutcomes,
   factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp", 
-                 "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y",
+                 "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y",
                  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
   includeNA = TRUE,
   test = FALSE
@@ -341,7 +342,7 @@ secondary_overall_table <- CreateTableOne(
   vars = secondary_vars,
   data = analysis_secondaryoutcomes,
   factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp", 
-                 "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y",
+                 "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y",
                  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
   includeNA = TRUE,
   test = FALSE
@@ -595,6 +596,48 @@ plot_dka_within_1y <- dka_drug_observed %>%
     y = "%",
     title = "DKA within 1 year",
     subtitle = paste0("n=", format(sum(dka_drug_observed$n), big.mark = ","), " initiations")
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom"
+  )
+
+### Hypoglycaemia within 1 year (categorical outcome)
+hypoglycaemia_drug_observed <- analysis_edited %>%
+  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
+  left_join(
+    analysis_additional_outcomes %>% 
+      select(pated, hypoglycaemia_within_1y), by = "pated"
+  ) %>%
+  filter(!is.na(hypoglycaemia_within_1y)) %>%
+  group_by(drugclass) %>%
+  summarise(
+    n = n(),
+    n_events = sum(hypoglycaemia_within_1y, na.rm = TRUE),
+    proportion = mean(hypoglycaemia_within_1y, na.rm = TRUE),
+    response = proportion * 100,
+    se_proportion = sqrt(proportion * (1 - proportion) / n),
+    se = se_proportion * 100,
+    ci_low = pmax(0, response - 1.96 * se),
+    ci_high = pmin(100, response + 1.96 * se),
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass)
+
+## Plot side-by-side
+plot_hypoglycaemia_within_1y <- hypoglycaemia_drug_observed %>%
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL , labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  labs(
+    x = NULL,
+    y = "%",
+    title = "Hypoglycaemia within 1 year",
+    subtitle = paste0("n=", format(sum(hypoglycaemia_drug_observed$n), big.mark = ","), " initiations")
   ) +
   theme_minimal() +
   theme(
