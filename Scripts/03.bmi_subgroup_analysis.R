@@ -110,7 +110,6 @@ analysis_additional_outcomes <- analysis_female45y_raw %>%
 
 analysis_primaryoutcome_BMI <- analysis_edited %>%
   filter(!is.na(posthba1cfinal)) %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
       is.na(prebmi) ~ "Missing",
@@ -265,7 +264,6 @@ dev.off()
 ### Table of characteristics for secondary outcomes by BMI category
 
 analysis_secondaryoutcomes <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   left_join(analysis_additional_outcomes, by = "pated") %>%
   mutate(
     bmi_category = case_when(
@@ -364,7 +362,6 @@ write.csv(secondary_table_combined, "Outputs/03.secondary_outcomes_by_bmi.csv", 
 
 ### Weight change
 weight_bmi_data <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
       is.na(prebmi) ~ "Missing",
@@ -430,7 +427,6 @@ plot_weight_changed <- weight_drug_observed %>%
 
 ### SBP change
 sbp_bmi_data <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
       is.na(prebmi) ~ "Missing",
@@ -496,7 +492,6 @@ plot_sbp_changed <- sbp_drug_observed %>%
 
 ### Discontinuation (categorical outcome)
 discontinuation_bmi_data <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     bmi_category = case_when(
       is.na(prebmi) ~ "Missing",
@@ -564,7 +559,6 @@ plot_discontinuation <- discontinuation_drug_observed %>%
 
 ### DKA within 1 year (categorical outcome)
 dka_drug_observed <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   left_join(
     analysis_additional_outcomes %>% 
       select(pated, dka_within_1y), by = "pated"
@@ -606,7 +600,6 @@ plot_dka_within_1y <- dka_drug_observed %>%
 
 ### Hypoglycaemia within 1 year (categorical outcome)
 hypoglycaemia_drug_observed <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   left_join(
     analysis_additional_outcomes %>% 
       select(pated, hypoglycaemia_within_1y), by = "pated"
@@ -661,6 +654,18 @@ pdf("Outputs/03.bmi_outcomes_combined.pdf", width = 12, height = 8)
 print(combined_outcomes_plot)
 dev.off()
 
+
+# Combine and save plots (hba1c and weight)
+combined_hba1c_weight_plot <- plot_bmi_side_by_side / plot_weight_changed + labs(y = "Weight response (kg)") + theme(plot.title = element_blank()) +
+  plot_layout(guides = "collect") &
+  theme(
+    legend.position = "bottom",
+    axis.text.y = element_text(size = 14)
+  )
+
+pdf("Outputs/03.bmi_hba1c_weight_combined.pdf", width = 12, height = 8)
+print(combined_hba1c_weight_plot)
+dev.off()
 
 
 
@@ -719,13 +724,6 @@ analysis_primaryoutcome <- analysis_imputed %>%
 nrow(analysis_primaryoutcome)
 length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
 
-analysis_primaryoutcome <- analysis_primaryoutcome %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide"))
-
-# number of patients
-nrow(analysis_primaryoutcome)
-length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
-
 
 # predictions from the model
 analysis_primaryoutcome <- analysis_primaryoutcome %>%
@@ -736,6 +734,120 @@ analysis_primaryoutcome <- analysis_primaryoutcome %>%
     pred.SU = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "SU")),
     pred.TZD = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "TZD"))
   )
+
+# Observed and predicted HbA1c response by BMI category and drug class
+
+## Observed response
+bmi_drug_hba1c_observed <- analysis_primaryoutcome_BMI %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    n = n(),
+    response = mean(observed_response, na.rm = TRUE),
+    se = sd(observed_response, na.rm = TRUE) / sqrt(sum(!is.na(observed_response))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass) %>%
+  mutate(
+    ci_low = ifelse(ci_low > 0, 0, ci_low),
+    ci_high = ifelse(ci_high > 0, 0, ci_high),
+    type = "Observed"
+  )
+
+## Predicted response
+# Add BMI category to analysis_primaryoutcome for predictions
+analysis_primaryoutcome_with_bmi <- analysis_primaryoutcome %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing"))
+  )
+
+bmi_drug_hba1c_predicted <- analysis_primaryoutcome_with_bmi %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  pivot_longer(
+    cols = starts_with("pred."),
+    names_to = "drug",
+    values_to = "predicted_hba1c",
+    names_prefix = "pred."
+  ) %>%
+  mutate(predicted_response = predicted_hba1c - prehba1c) %>%
+  group_by(bmi_category, drug) %>%
+  summarise(
+    n = n(),
+    response = mean(predicted_response, na.rm = TRUE),
+    se = sd(predicted_response, na.rm = TRUE) / sqrt(sum(!is.na(predicted_response))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    ci_low = ifelse(ci_low > 0, 0, ci_low),
+    ci_high = ifelse(ci_high > 0, 0, ci_high),
+    type = "Predicted"
+  )
+
+# Combine observed and predicted
+bmi_drug_hba1c_combined <- bind_rows(bmi_drug_hba1c_observed, bmi_drug_hba1c_predicted)
+
+# Get total n for each BMI category
+bmi_totals <- analysis_primaryoutcome_BMI %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  group_by(bmi_category) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+# Add total n to the combined data and create facet labels
+bmi_drug_hba1c_combined <- bmi_drug_hba1c_combined %>%
+  left_join(bmi_totals, by = "bmi_category") %>%
+  mutate(
+    facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+    facet_label = factor(facet_label, levels = unique(facet_label[order(as.numeric(bmi_category))])),
+    type = factor(type, levels = c("Observed", "Predicted"))
+  )
+
+## Plot side-by-side with observed and predicted
+plot_bmi_side_by_side <- bmi_drug_hba1c_combined %>%
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(aes(alpha = type), position = position_dodge(width = 0.75), width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high, group = type), 
+                position = position_dodge(width = 0.75), 
+                width = 0.3, linewidth = 0.6, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL, 
+                   labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_alpha_manual(values = c("Observed" = 1, "Predicted" = 0.5), name = NULL) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  facet_wrap(~facet_label, nrow = 1) +
+  labs(
+    x = NULL,
+    y = "HbA1c response (mmol/mol)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom",
+    strip.text = element_text(size = 10)
+  ) +
+  guides(
+    fill = guide_legend(order = 1, nrow = 1),
+    alpha = guide_legend(order = 2, nrow = 1)
+  )
+
+pdf("Outputs/03.bmi_drug_obs_pred_error_bar.pdf", width = 10, height = 4)
+print(plot_bmi_side_by_side)
+dev.off()
+
+
+
 
 
 # Predicted optimal therapy #########################################
