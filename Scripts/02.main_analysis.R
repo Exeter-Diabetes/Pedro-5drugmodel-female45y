@@ -95,7 +95,6 @@ analysis_edited <- analysis_female45y_raw %>%
 # Characteristics table by drug class (pre-imputation) #########################################
 
 analysis_edited_drugclass <- analysis_edited %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide")) %>%
   mutate(
     observed_response = posthba1cfinal - prehba1c,
     # Missing data indicators for key variables
@@ -148,7 +147,7 @@ drugclass_table_df <- print(
   includeNA = TRUE,
   includeOverall = TRUE
 )
-write.csv(drugclass_table_df, "Outputs/02.secondary_analysis_without_sema.csv", row.names = TRUE)
+write.csv(drugclass_table_df, "Outputs/02.secondary_analysis.csv", row.names = TRUE)
 
 
 # Imputation of missing data #########################################
@@ -207,14 +206,6 @@ analysis_primaryoutcome <- analysis_imputed %>%
 nrow(analysis_primaryoutcome)
 length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
 
-analysis_primaryoutcome <- analysis_primaryoutcome %>%
-  filter(!str_detect(tolower(drug_substance), "semaglutide"))
-
-# number of patients
-nrow(analysis_primaryoutcome)
-length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
-
-
 # predictions from the model
 analysis_primaryoutcome <- analysis_primaryoutcome %>%
   mutate(
@@ -243,6 +234,15 @@ rank1_optimal <- analysis_primaryoutcome %>%
 rank1_optimal %>%
   count(pred.rank1_drug_name) %>%
   print()
+
+analysis_primaryoutcome %>%
+  select(drugclass) %>%
+  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
+  mutate(
+    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
+  ) %>%
+  select(concordant) %>%
+  table()
 
 analysis_primaryoutcome %>%
   select(drugclass) %>%
@@ -298,7 +298,7 @@ overall_benefit_calibration_rank1_estimate_value <- cateval::compute_overall_ben
   match.exact = c("hba1c_group")
 )
 #       mean     coef coef_low coef_high n_groups    n
-# 1 5.949467 5.092538 4.268671  5.916406        1 2496
+# 1 5.924791 5.196704 4.367628  6.025781        1 2518
 
 
 
