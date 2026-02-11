@@ -199,6 +199,18 @@ analysis_imputed <- analysis_dataset_complete
 
 # Analysis of HbA1c #########################################
 
+## Number of patients who achieved <58 mmol/mol at 6/12 months
+analysis_imputed %>%
+  filter(!is.na(posthba1cfinal)) %>%
+  summarise(
+    total_patients = n(),
+    achieved_target = sum(posthba1cfinal < 58, na.rm = TRUE),
+    percent_achieved = achieved_target / total_patients * 100,
+    mean_time_to_achieve = mean(hba1cmonth[posthba1cfinal < 58], na.rm = TRUE),
+    median_time_to_achieve = median(hba1cmonth[posthba1cfinal < 58], na.rm = TRUE)
+  ) %>% t()
+
+
 analysis_primaryoutcome <- analysis_imputed %>%
   filter(!is.na(posthba1cfinal))
 
