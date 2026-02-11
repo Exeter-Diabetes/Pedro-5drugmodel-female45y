@@ -256,6 +256,80 @@ print(plot_bmi_side_by_side)
 dev.off()
 
 
+# ---- HbA1c response by BMI subgroup and ethnicity (with overall) ----
+
+# Prepare ethnicity variable (combine Mixed, Missing, Other)
+analysis_primaryoutcome_BMI_eth <- analysis_primaryoutcome_BMI %>%
+  mutate(
+    ethnicity_group = case_when(
+      ethnicity %in% c("Mixed", "Missing", "Other") ~ "Other/Mixed/Missing",
+      TRUE ~ as.character(ethnicity)
+    ),
+    ethnicity_group = factor(ethnicity_group, levels = c("White", "South Asian", "Black", "Other/Mixed/Missing"))
+  )
+
+# Add overall BMI category
+analysis_primaryoutcome_BMI_eth_overall <- analysis_primaryoutcome_BMI_eth %>%
+  mutate(bmi_category = "Overall")
+
+analysis_primaryoutcome_BMI_eth_all <- bind_rows(analysis_primaryoutcome_BMI_eth, analysis_primaryoutcome_BMI_eth_overall)
+
+# Summarise observed response by BMI, drug, and ethnicity
+bmi_eth_drug_hba1c_observed <- analysis_primaryoutcome_BMI_eth_all %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  group_by(bmi_category, drugclass, ethnicity_group) %>%
+  summarise(
+    n = n(),
+    response = mean(observed_response, na.rm = TRUE),
+    se = sd(observed_response, na.rm = TRUE) / sqrt(sum(!is.na(observed_response))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  filter(n >= 25) %>%
+  rename(drug = drugclass)
+
+# Get total n for each BMI category and ethnicity
+bmi_eth_totals <- analysis_primaryoutcome_BMI_eth_all %>%
+  group_by(bmi_category, ethnicity_group) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+# Add total n to the observed response data and create facet labels
+bmi_eth_drug_hba1c_observed <- bmi_eth_drug_hba1c_observed %>%
+  left_join(bmi_eth_totals, by = c("bmi_category", "ethnicity_group")) %>%
+  mutate(
+    facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+    facet_label = factor(facet_label, levels = unique(facet_label[order(match(bmi_category, c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Overall")))]))
+  )
+
+# Facet by ethnicity (rows) and BMI category (columns)
+plot_bmi_ethnicity_grid <- bmi_eth_drug_hba1c_observed %>%
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.7, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = "Drug class", labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  # scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  facet_grid(rows = vars(ethnicity_group), cols = vars(bmi_category), labeller = label_wrap_gen(width = 12)) +
+  labs(
+    x = NULL,
+    y = "HbA1c response (mmol/mol)",
+    title = "HbA1c response by BMI subgroup and ethnicity (>25 initiations)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom",
+    strip.text = element_text(size = 11),
+    plot.title = element_text(size = 14, face = "bold")
+  )
+
+pdf("Outputs/03.bmi_drug_obs_error_bar_by_ethnicity.pdf", width = 16, height = 8)
+print(plot_bmi_ethnicity_grid)
+dev.off()
+
+
 
 
 ## Plot of additional outcomes by BMI category and drug class
@@ -843,6 +917,122 @@ plot_bmi_side_by_side <- bmi_drug_hba1c_combined %>%
   )
 
 pdf("Outputs/03.bmi_drug_obs_pred_error_bar.pdf", width = 10, height = 4)
+print(plot_bmi_side_by_side)
+dev.off()
+
+
+# Observed and predicted HbA1c response by drug class for South asian with BMI < 30 kg/m²
+
+## Observed response
+bmi_drug_hba1c_observed_south_asian <- analysis_primaryoutcome_BMI %>%
+  filter(!is.na(bmi_category), bmi_category == "BMI: <30 kg/m²", ethnicity == "South Asian") %>%
+  group_by(bmi_category, drugclass) %>%
+  summarise(
+    n = n(),
+    response = mean(observed_response, na.rm = TRUE),
+    se = sd(observed_response, na.rm = TRUE) / sqrt(sum(!is.na(observed_response))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  rename(drug = drugclass) %>%
+  mutate(
+    ci_low = ifelse(ci_low > 0, 0, ci_low),
+    ci_high = ifelse(ci_high > 0, 0, ci_high),
+    type = "Observed"
+  )
+
+## Predicted response
+# Add BMI category to analysis_primaryoutcome for predictions
+analysis_primaryoutcome_with_bmi_south_asian <- analysis_primaryoutcome %>%
+  filter(ethnicity == "South Asian") %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30 ~ "BMI: <30 kg/m²",
+      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
+      TRUE ~ "BMI: >=40 kg/m²"
+    ),
+    bmi_category = factor(bmi_category, 
+                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing"))
+  ) %>%
+  filter(!is.na(bmi_category), bmi_category == "BMI: <30 kg/m²")
+
+
+bmi_drug_hba1c_predicted_south_asian <- analysis_primaryoutcome_with_bmi_south_asian %>%
+  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  pivot_longer(
+    cols = starts_with("pred."),
+    names_to = "drug",
+    values_to = "predicted_hba1c",
+    names_prefix = "pred."
+  ) %>%
+  mutate(predicted_response = predicted_hba1c - prehba1c) %>%
+  group_by(bmi_category, drug) %>%
+  summarise(
+    n = n(),
+    response = mean(predicted_response, na.rm = TRUE),
+    se = sd(predicted_response, na.rm = TRUE) / sqrt(sum(!is.na(predicted_response))),
+    ci_low = response - 1.96 * se,
+    ci_high = response + 1.96 * se,
+    .groups = "drop"
+  ) %>%
+  mutate(
+    ci_low = ifelse(ci_low > 0, 0, ci_low),
+    ci_high = ifelse(ci_high > 0, 0, ci_high),
+    type = "Predicted"
+  )
+
+
+# Combine observed and predicted
+bmi_drug_hba1c_combined <- bind_rows(bmi_drug_hba1c_observed_south_asian, bmi_drug_hba1c_predicted_south_asian)
+
+# Get total n for each BMI category
+bmi_totals <- analysis_primaryoutcome_BMI %>%
+  filter(!is.na(bmi_category), bmi_category == "BMI: <30 kg/m²", ethnicity == "South Asian") %>%
+  group_by(bmi_category) %>%
+  summarise(total_n = n(), .groups = "drop")
+
+# Add total n to the combined data and create facet labels
+bmi_drug_hba1c_combined <- bmi_drug_hba1c_combined %>%
+  left_join(bmi_totals, by = "bmi_category") %>%
+  mutate(
+    facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+    facet_label = factor(facet_label, levels = unique(facet_label[order(as.numeric(bmi_category))])),
+    type = factor(type, levels = c("Observed", "Predicted"))
+  )
+
+## Plot side-by-side with observed and predicted
+plot_bmi_side_by_side <- bmi_drug_hba1c_combined %>%
+  ggplot(aes(x = drug, y = response, fill = drug)) +
+  geom_col(aes(alpha = type), position = position_dodge(width = 0.75), width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high, group = type), 
+                position = position_dodge(width = 0.75), 
+                width = 0.3, linewidth = 0.6, color = "black") +
+  scale_fill_manual(values = drug_colours_github, name = NULL, 
+                   labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  scale_alpha_manual(values = c("Observed" = 1, "Predicted" = 0.5), name = NULL) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+  # scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
+  facet_wrap(~facet_label, nrow = 1) +
+  labs(
+    x = NULL,
+    y = "HbA1c response (mmol/mol)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    panel.spacing = unit(1, "lines"),
+    legend.position = "bottom",
+    strip.text = element_text(size = 10)
+  ) +
+  guides(
+    fill = guide_legend(order = 1, nrow = 1),
+    alpha = guide_legend(order = 2, nrow = 1)
+  )
+
+pdf("Outputs/03.bmi_drug_obs_pred_error_bar_south_asian_bmi_lt_30.pdf", width = 7, height = 4)
 print(plot_bmi_side_by_side)
 dev.off()
 
