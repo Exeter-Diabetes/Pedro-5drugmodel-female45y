@@ -280,7 +280,7 @@ drug_colours_github <- c(
 # ---- HbA1c response by BMI subgroup and MPR category (with overall) ----
 
 # Specify which MPR variable to use (easily changeable)
-mpr_var <- "MPR_adj_cat_simple"  # Options: MPR_raw_cat_simple, MPR_adj_cat_simple, MPR_strict_cat_simple, MPR_min1_cat_simple
+mpr_var <- "MPR_raw_cat_simple"  # Options: MPR_raw_cat_simple, MPR_adj_cat_simple, MPR_strict_cat_simple, MPR_min1_cat_simple
 
 # Add overall BMI category
 dataset_with_MPR_bmi_overall <- dataset_with_MPR %>%
@@ -541,8 +541,8 @@ overall_benefit_calibration_mpr_low_estimate <- cateval::compute_overall_benefit
 
 print("MPR <80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_low_estimate)
-#       mean     coef coef_low coef_high n_groups   n
-# 1 5.915805 4.380269 2.642659  6.117878        1 601
+#     mean     coef coef_low coef_high n_groups   n
+# 1 5.9349 4.425638 2.714802  6.136475        1 598
 ### MPR >=80% ----
 
 analysis_mpr_high <- analysis_primaryoutcome_mpr %>%
@@ -580,7 +580,7 @@ overall_benefit_calibration_mpr_high_estimate <- cateval::compute_overall_benefi
 print("MPR >=80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_high_estimate)
 #       mean     coef coef_low coef_high n_groups    n
-# 1 6.433804 7.453406 6.483447  8.423365        1 1641
+# 1 6.433507 7.407524 6.436378   8.37867        1 1633
 
 ## Pairwise calibration by MPR category ----
 
@@ -656,25 +656,6 @@ plot_calibration_mpr_combined <- plot_calibration_mpr_low / plot_calibration_mpr
 
 pdf("Outputs/05.overall_calibration_by_mpr.pdf", width = 8, height = 10)
 print(plot_calibration_mpr_combined)
-dev.off()
-
-# Individual plots
-pdf("Outputs/05.overall_calibration_mpr_low.pdf", width = 7, height = 5)
-plot_calibration_mpr_low +
-  theme(
-    axis.title = element_text(size = 17),
-    axis.text = element_text(size = 15),
-    plot.margin = margin(16.5, 16.5, 5.5, 5.5, unit = "pt")
-  )
-dev.off()
-
-pdf("Outputs/05.overall_calibration_mpr_high.pdf", width = 7, height = 5)
-plot_calibration_mpr_high +
-  theme(
-    axis.title = element_text(size = 17),
-    axis.text = element_text(size = 15),
-    plot.margin = margin(16.5, 16.5, 5.5, 5.5, unit = "pt")
-  )
 dev.off()
 
 
@@ -775,3 +756,109 @@ plot_drugpairs_mpr_high +
     plot.title = element_text(size = 16, face = "bold")
   )
 dev.off()
+
+
+# MPR summary statistics #########################################
+
+## MPR summary by drug class ----
+
+mpr_summary_by_drug <- dataset_with_MPR %>%
+  filter(!is.na(MPR_adj_resphba1c)) %>%
+  group_by(drugclass) %>%
+  summarise(
+    n = n(),
+    mean_mpr = mean(MPR_adj_resphba1c, na.rm = TRUE),
+    sd_mpr = sd(MPR_adj_resphba1c, na.rm = TRUE),
+    n_mpr_less80 = sum(MPR_adj_resphba1c < 80, na.rm = TRUE),
+    pct_mpr_less80 = 100 * mean(MPR_adj_resphba1c < 80, na.rm = TRUE),
+    n_mpr_80plus = sum(MPR_adj_resphba1c >= 80, na.rm = TRUE),
+    pct_mpr_80plus = 100 * mean(MPR_adj_resphba1c >= 80, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+print("MPR Summary by Drug Class:")
+print(mpr_summary_by_drug)
+
+## Overall MPR summary ----
+
+mpr_summary_overall <- dataset_with_MPR %>%
+  filter(!is.na(MPR_adj_resphba1c)) %>%
+  summarise(
+    drugclass = "Overall",
+    n = n(),
+    mean_mpr = mean(MPR_adj_resphba1c, na.rm = TRUE),
+    sd_mpr = sd(MPR_adj_resphba1c, na.rm = TRUE),
+    n_mpr_less80 = sum(MPR_adj_resphba1c < 80, na.rm = TRUE),
+    pct_mpr_less80 = 100 * mean(MPR_adj_resphba1c < 80, na.rm = TRUE),
+    n_mpr_80plus = sum(MPR_adj_resphba1c >= 80, na.rm = TRUE),
+    pct_mpr_80plus = 100 * mean(MPR_adj_resphba1c >= 80, na.rm = TRUE)
+  )
+
+print("Overall MPR Summary:")
+print(mpr_summary_overall)
+
+## Combined MPR summary table ----
+
+mpr_summary_combined <- bind_rows(mpr_summary_by_drug, mpr_summary_overall)
+
+write.csv(mpr_summary_combined, "Outputs/05.mpr_summary_combined.csv", row.names = FALSE)
+
+
+# Coefficient for MPR on HbA1c response by drug #########################################
+
+## Calculate HbA1c response ----
+
+dataset_for_regression <- dataset_with_MPR %>%
+  filter(!is.na(MPR_adj_cat_simple)) %>%
+  mutate(
+    hba1c_response = posthba1cfinal - prehba1c
+  )
+
+## Linear models for MPR effect on response by drug ----
+
+mpr_coefficients_by_drug <- dataset_for_regression %>%
+  group_by(drugclass) %>%
+  summarise(
+    n = n(),
+    n_mpr_less80 = sum(MPR_adj_cat_simple == "<80%", na.rm = TRUE),
+    n_mpr_80plus = sum(MPR_adj_cat_simple == ">=80%", na.rm = TRUE),
+    model = list(lm(hba1c_response ~ MPR_adj_cat_simple + prehba1c)),
+    .groups = "drop"
+  ) %>%
+  mutate(
+    coefficient = map_dbl(model, ~coef(.x)[2]),
+    se = map_dbl(model, ~summary(.x)$coefficients[2, 2]),
+    ci_low = coefficient - 1.96 * se,
+    ci_high = coefficient + 1.96 * se,
+    p_value = map_dbl(model, ~summary(.x)$coefficients[2, 4])
+  ) %>%
+  select(-model)
+
+print("Coefficient for MPR >=80% vs <80% on HbA1c Response by Drug:")
+print(mpr_coefficients_by_drug)
+
+## Overall coefficient for MPR effect ----
+
+mpr_model_overall <- lm(hba1c_response ~ MPR_adj_cat_simple + prehba1c, data = dataset_for_regression)
+
+mpr_coefficient_overall <- data.frame(
+  drugclass = "Overall",
+  n = nrow(dataset_for_regression),
+  n_mpr_less80 = sum(dataset_for_regression$MPR_adj_cat_simple == "<80%", na.rm = TRUE),
+  n_mpr_80plus = sum(dataset_for_regression$MPR_adj_cat_simple == ">=80%", na.rm = TRUE),
+  coefficient = coef(mpr_model_overall)[2],
+  se = summary(mpr_model_overall)$coefficients[2, 2],
+  ci_low = coef(mpr_model_overall)[2] - 1.96 * summary(mpr_model_overall)$coefficients[2, 2],
+  ci_high = coef(mpr_model_overall)[2] + 1.96 * summary(mpr_model_overall)$coefficients[2, 2],
+  p_value = summary(mpr_model_overall)$coefficients[2, 4]
+)
+
+print("Overall Coefficient for MPR >=80% vs <80% on HbA1c Response:")
+print(mpr_coefficient_overall)
+
+## Combined coefficients table ----
+
+mpr_coefficients_combined <- bind_rows(mpr_coefficients_by_drug, mpr_coefficient_overall)
+
+write.csv(mpr_coefficients_combined, "Outputs/05.mpr_coefficients_combined.csv", row.names = FALSE)
+

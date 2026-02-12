@@ -115,7 +115,7 @@ analysis_females45y <- analysis_females45y %>%
   ### missing HbA1c
   ### baseline HbA1c<53
   ### baseline HbA1c>120
-  filter(is.na(multi_drug_start_class) | multi_drug_start_class == 0) %>%
+  filter(multi_drug_start_class == 0) %>%
   filter(timeprevcombo_class >= 61) %>%
   filter(!is.na(prehba1c)) %>%
   filter(prehba1c >= 53) %>%
@@ -220,7 +220,7 @@ analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ### missing HbA1c
   ### baseline HbA1c<53
   ### baseline HbA1c>120
-  filter(is.na(multi_drug_start_class) | multi_drug_start_class == 0) %>%
+  filter(multi_drug_start_class == 0) %>%
   filter(timeprevcombo_class >= 61) %>%
   filter(!is.na(prehba1c)) %>%
   filter(prehba1c >= 53) %>%

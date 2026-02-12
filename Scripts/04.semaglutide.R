@@ -278,6 +278,13 @@ analysis_semaglutide <- analysis_semaglutide %>%
 nrow(analysis_semaglutide)
 length(unique(analysis_semaglutide %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
 
+nrow(analysis_semaglutide %>% filter(drug_substance == "Low-dose semaglutide"))
+length(unique(analysis_semaglutide %>% filter(drug_substance == "Low-dose semaglutide") %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+
+nrow(analysis_semaglutide %>% filter(drug_substance == "Oral semaglutide"))
+length(unique(analysis_semaglutide %>% filter(drug_substance == "Oral semaglutide") %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+
+
 analysis_glp1 <- analysis_imputed %>%
   filter(!is.na(posthba1cfinal)) %>%
   filter(drugclass == "GLP1")
@@ -300,36 +307,6 @@ length(unique(analysis_glp1 %>% mutate(patid = sub("\\..*$", "", pated)) %>% sel
 
 lm("posthba1cfinal - pred.GLP1 ~ 1", data = analysis_semaglutide %>% 
   filter(drug_substance == "Low-dose semaglutide")) %>% summary()
-
-# females <45y, multidrugstartclass == 0
-analysis_semaglutide %>% 
-  filter(drug_substance == "Low-dose semaglutide") %>% 
-  mutate(patid = sub("\\..*$", "", pated), dstartdate = sub("^[^.]*\\.(.*?)\\..*$", "\\1", pated)) %>%
-  mutate(dstartdate = as.Date(dstartdate)) %>%
-  left_join(
-    analysis_female45y_semaglutide_raw %>%
-      analysis$cached("analysis_female45y_semaglutide") %>%
-      filter(drug_substance == "Low-dose semaglutide") %>%
-      # select variables needed (to shorten the load time)
-      select(
-        patid, dstartdate, drug_substance, drug_class,
-        multi_drug_start_class, multi_drug_start_substance
-      ) %>%
-      collect() %>%
-      mutate(patid=as.character(patid)) %>%
-      mutate_if(is.integer64, as.integer) %>%
-      group_by(patid, dstartdate, drug_class) %>%
-      mutate(row = 1:n()) %>%
-      ungroup() %>%
-      filter(row == 1) %>%
-      select(-row) %>%
-      as.data.frame() %>%
-      select(-drug_class, -drug_substance) %>%
-      mutate(dstartdate = as.Date(dstartdate)), by = c("patid", "dstartdate")
-  ) %>%
-  filter(multi_drug_start_class == 0) %>%
-  lm("posthba1cfinal - pred.GLP1 ~ 1", data = .) %>% summary()
-
 
 
 # Compare drug type subtype response #########################################
@@ -361,11 +338,11 @@ pred_table_semaglutide <- pred_data_semaglutide %>%
 print(pred_table_semaglutide)
 #   drug_substance       prehba1c drugline ncurrtx pred_hba1c ci_lower ci_upper
 #   <chr>                   <dbl> <fct>    <fct>        <dbl>    <dbl>    <dbl>
-# 1 Low-dose semaglutide     73.4 2        1             57.9     56.6     59.3
-# 2 Oral semaglutide         73.4 2        1             66.2     63.7     68.6
+# 1 Low-dose semaglutide     73.4 2        1             55.1     53.7     56.4
+# 2 Oral semaglutide         73.4 2        1             64.7     62.3     67.1
 
 ####
-#### Low-dose semaglutide not same as dose unclear
+#### Low-dose semaglutide
 ####  Oral semaglutide different
 ####
 
@@ -419,81 +396,9 @@ pred_table_glp1 <- pred_data_glp1 %>%
 print(pred_table_glp1)
 #   drug_class_new   prehba1c drugline ncurrtx pred_hba1c ci_lower ci_upper
 #   <fct>               <dbl> <fct>    <fct>        <dbl>    <dbl>    <dbl>
-# 1 Other GLP-1RA        74.6 2        1             64.3     63.7     65.0
-# 2 S.c. Semaglutide     74.6 2        1             59.3     58.1     60.4
-# 3 Oral Semaglutide     74.6 2        1             66.9     64.4     69.5
-
-##################################
-
-## Check whether results are different when restricting to multidrug_start_class == 0 (i.e. excluding NA from the variable)
-
-analysis_glp1_semaglutide_v2 <- analysis_primaryoutcome %>%
-  filter(drugclass == "GLP1") %>%
-  mutate(drug_class_new = "Other GLP-1RA") %>%
-  left_join(
-        analysis_female45y_raw %>%
-          analysis$cached("analysis_female45y") %>%
-          filter(drug_class == "GLP1") %>%
-          # select variables needed (to shorten the load time)
-          select(
-            patid, dstartdate, drug_substance, drug_class,
-            multi_drug_start_class
-          ) %>%
-          collect() %>%
-          mutate(patid=as.character(patid)) %>%
-          mutate_if(is.integer64, as.integer) %>%
-          group_by(patid, dstartdate, drug_class) %>%
-          mutate(row = 1:n()) %>%
-          ungroup() %>%
-          filter(row == 1) %>%
-          select(-row) %>%
-          as.data.frame() %>%
-          mutate(pated = paste(patid, dstartdate, drug_class, sep = ".")) %>%
-          select(pated, multi_drug_start_class), by = c("pated")
-  ) %>%
-  rbind(
-  analysis_semaglutide %>%
-    filter(!str_detect(tolower(drug_substance), "unclear")) %>%
-    left_join(
-      analysis_female45y_raw %>%
-        analysis$cached("analysis_female45y") %>%
-        filter(drug_substance == "Low-dose semaglutide" | drug_substance == "Oral semaglutide") %>%
-        # select variables needed (to shorten the load time)
-        select(
-          patid, dstartdate, drug_substance, drug_class,
-          multi_drug_start_class
-        ) %>%
-        collect() %>%
-        mutate(patid=as.character(patid)) %>%
-        mutate_if(is.integer64, as.integer) %>%
-        group_by(patid, dstartdate, drug_class) %>%
-        mutate(row = 1:n()) %>%
-        ungroup() %>%
-        filter(row == 1) %>%
-        select(-row) %>%
-        as.data.frame() %>%
-        mutate(pated = paste(patid, dstartdate, drug_class, sep = ".")) %>%
-        select(pated, multi_drug_start_class), by = c("pated")
-    ) %>%
-    mutate(drug_class_new = ifelse(str_detect(tolower(drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide"))
-  ) %>%
-  mutate(drug_class_new = factor(drug_class_new, levels = c("Other GLP-1RA", "S.c. Semaglutide", "Oral Semaglutide"))) %>%
-  filter(multi_drug_start_class == 0)
-
-
-analysis_glp1_semaglutide_v2 %>%
-  group_by(drug_class_new) %>%
-  summarise(
-    n = n(),
-    mean_prehba1c = mean(prehba1c, na.rm = TRUE),
-    sd_prehba1c = sd(prehba1c, na.rm = TRUE),
-    # mean_posthba1cfinal = mean(posthba1cfinal, na.rm = TRUE),
-    response = mean(posthba1cfinal - prehba1c, na.rm = TRUE),
-    sd_response = sd(posthba1cfinal - prehba1c, na.rm = TRUE),
-   .groups = "drop"
-  ) %>%
-  print()
-
+# 1 Other GLP-1RA        75.4 2        1             66.1     65.3     67.0
+# 2 S.c. Semaglutide     75.4 2        1             56.2     54.7     57.7
+# 3 Oral Semaglutide     75.4 2        1             65.8     63.1     68.5
 
 
 
@@ -516,6 +421,10 @@ obs_table_glp1 <- analysis_glp1_semaglutide %>%
   select(-se)
 
 print(obs_table_glp1)
+#   drug_class_new_2     n obs_hba1c ci_lower ci_upper
+#   <fct>            <int>     <dbl>    <dbl>    <dbl>
+# 1 Other GLP-1RA     1557      66.4     65.5     67.3
+# 2 S.c. Semaglutide   423      55.1     53.5     56.6
 
 ## Observed outcomes by drug_class_new and BMI category
 # Get BMI categories from pre-imputation dataset
@@ -680,7 +589,7 @@ writexl::write_xlsx(obs_plot_glp1_bmi_final, "Outputs/04.glp1_semaglutide_obs_by
 
 # Pull only additional outcomes and join back to the semaglutide cohort
 analysis_outcomes_only <- analysis_female45y_raw %>%
-  analysis$cached("analysis_female45y") %>%
+  analysis$cached("analysis_female45y_semaglutide") %>%
   select(
     patid, dstartdate, drug_class, drug_substance,
     preweight, postweight12m, postweight6m,
@@ -705,8 +614,7 @@ analysis_outcomes_only <- analysis_female45y_raw %>%
   ) %>%
   select(pated, preweight, postweightfinal, presbp, postsbpfinal, stopdrug_3m_3mFU, dka_within_1y, hypoglycaemia_within_1y)
 
-analysis_semaglutide_secondary <- analysis_semaglutide %>%
-  filter(!str_detect(tolower(drug_substance), "unclear")) %>%
+analysis_semaglutide_secondary <- analysis_semaglutide_edited %>%
   mutate(
     semaglutide_route = ifelse(
       str_detect(tolower(drug_substance), "oral semaglutide"),
@@ -754,13 +662,13 @@ secondary_table_semaglutide_df <- print(
   includeNA = TRUE
 )
 
-write.csv(secondary_table_semaglutide_combined, "Outputs/04.semaglutide_secondary_outcomes.csv", row.names = TRUE)
+write.csv(secondary_table_semaglutide_df, "Outputs/04.semaglutide_secondary_outcomes.csv", row.names = TRUE)
 
 
 
 # Secondary outcomes by BMI category (pre-imputation BMI) #########################################
 
-semaglutide_bmi_categories <- analysis_edited %>%
+semaglutide_bmi_categories <- analysis_semaglutide_edited %>%
   select(pated, prebmi) %>%
   mutate(
     bmi_category = case_when(

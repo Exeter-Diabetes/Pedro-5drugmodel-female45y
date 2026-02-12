@@ -310,7 +310,7 @@ overall_benefit_calibration_rank1_estimate_value <- cateval::compute_overall_ben
   match.exact = c("hba1c_group")
 )
 #       mean     coef coef_low coef_high n_groups    n
-# 1 5.924791 5.196704 4.367628  6.025781        1 2518
+# 1 6.064008 5.727215 4.875902  6.578528        1 2324
 
 
 
