@@ -436,7 +436,7 @@ plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
   geom_errorbar() +
   geom_smooth(method = "lm", formula = y ~ poly(x, 3), se = TRUE) +
   theme_minimal() +
-  labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n)/2, " matched pairs)"))
+  labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n), " matched pairs)"))
 
 pdf("Outputs/02.post_overall_calibration.pdf", width = 7, height = 5)
 plot_calibration_rank1 +
