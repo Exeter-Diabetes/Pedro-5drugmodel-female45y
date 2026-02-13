@@ -352,6 +352,8 @@ analysis_secondaryoutcomes <- analysis_edited %>%
     weight_response = postweightfinal - preweight,
     sbp_response = postsbpfinal - presbp,
     # Missing data indicators
+    missing_weight_response = as.numeric(is.na(weight_response)),
+    missing_sbp_response = as.numeric(is.na(sbp_response)),
     missing_preweight = as.numeric(is.na(preweight)),
     missing_postweight = as.numeric(is.na(postweightfinal)),
     missing_presbp = as.numeric(is.na(presbp)),
@@ -380,9 +382,9 @@ analysis_secondaryoutcomes <- analysis_edited %>%
 ## Table of characteristics for secondary outcomes
 secondary_vars <- c(
   "drugclass",
-  "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response",
+  "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response", "missing_weight_response",
   "weight_response_SGLT2", "weight_response_GLP1", "weight_response_DPP4", "weight_response_SU", "weight_response_TZD",
-  "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response",
+  "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response", "missing_sbp_response",
   "sbp_response_SGLT2", "sbp_response_GLP1", "sbp_response_DPP4", "sbp_response_SU", "sbp_response_TZD",
   "stopdrug_3m_3mFU", "missing_discontinuation",
   "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD",
@@ -393,7 +395,7 @@ secondary_table <- CreateTableOne(
   vars = secondary_vars,
   strata = "bmi_category",
   data = analysis_secondaryoutcomes,
-  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp", 
+  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
                  "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y",
                  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
   includeNA = TRUE,
@@ -413,7 +415,7 @@ secondary_table_df <- print(
 secondary_overall_table <- CreateTableOne(
   vars = secondary_vars,
   data = analysis_secondaryoutcomes,
-  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp", 
+  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
                  "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y",
                  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
   includeNA = TRUE,

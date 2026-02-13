@@ -627,6 +627,8 @@ analysis_semaglutide_secondary <- analysis_semaglutide_edited %>%
   mutate(
     weight_response = postweightfinal - preweight,
     sbp_response = postsbpfinal - presbp,
+    missing_weight_response = as.numeric(is.na(weight_response)),
+    missing_sbp_response = as.numeric(is.na(sbp_response)),
     missing_preweight = as.numeric(is.na(preweight)),
     missing_postweight = as.numeric(is.na(postweightfinal)),
     missing_presbp = as.numeric(is.na(presbp)),
@@ -636,8 +638,8 @@ analysis_semaglutide_secondary <- analysis_semaglutide_edited %>%
 
 
 secondary_vars_semaglutide <- c(
-  "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response",
-  "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response",
+  "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response", "missing_weight_response",
+  "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response", "missing_sbp_response",
   "stopdrug_3m_3mFU", "missing_discontinuation",
   "dka_within_1y", "hypoglycaemia_within_1y"
 )
@@ -647,7 +649,7 @@ secondary_table_semaglutide <- CreateTableOne(
   strata = "semaglutide_route",
   data = analysis_semaglutide_secondary,
   factorVars = c(
-    "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp",
+    "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
     "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
   ),
   includeNA = TRUE,
@@ -662,7 +664,30 @@ secondary_table_semaglutide_df <- print(
   includeNA = TRUE
 )
 
-write.csv(secondary_table_semaglutide_df, "Outputs/04.semaglutide_secondary_outcomes.csv", row.names = TRUE)
+# Add overall column manually
+secondary_table_semaglutide_overall <- CreateTableOne(
+  vars = secondary_vars_semaglutide,
+  data = analysis_semaglutide_secondary,
+  factorVars = c(
+    "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
+    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
+  ),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+secondary_table_semaglutide_overall_df <- print(
+  secondary_table_semaglutide_overall,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE
+)
+
+# Combine tables
+secondary_table_semaglutide_combined <- cbind(secondary_table_semaglutide_df, Overall = secondary_table_semaglutide_overall_df)
+
+write.csv(secondary_table_semaglutide_combined, "Outputs/04.semaglutide_secondary_outcomes.csv", row.names = TRUE)
 
 
 
@@ -693,7 +718,7 @@ secondary_table_sc_bmi <- CreateTableOne(
   strata = "bmi_category",
   data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "S.c. Semaglutide"),
   factorVars = c(
-    "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp",
+    "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
     "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
   ),
   includeNA = TRUE,
@@ -713,7 +738,7 @@ secondary_table_sc_overall <- CreateTableOne(
   vars = secondary_vars_semaglutide,
   data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "S.c. Semaglutide"),
   factorVars = c(
-    "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp",
+    "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
     "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
   ),
   includeNA = TRUE,
@@ -739,7 +764,7 @@ secondary_table_oral_bmi <- CreateTableOne(
   strata = "bmi_category",
   data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "Oral Semaglutide"),
   factorVars = c(
-    "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp",
+    "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
     "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
   ),
   includeNA = TRUE,
@@ -759,7 +784,7 @@ secondary_table_oral_overall <- CreateTableOne(
   vars = secondary_vars_semaglutide,
   data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "Oral Semaglutide"),
   factorVars = c(
-    "missing_preweight", "missing_postweight", "missing_presbp", "missing_postsbp",
+    "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
     "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
   ),
   includeNA = TRUE,
