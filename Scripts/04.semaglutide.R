@@ -258,6 +258,71 @@ analysis_semaglutide_imputed <- analysis_combined_imputed %>%
   filter(drug_substance %in% c("Oral semaglutide", "Low-dose semaglutide"))
 
 
+# Table of characteristics for semaglutide type #########################################
+
+analysis_semaglutide_characteristics <- analysis_semaglutide_edited %>%
+  filter(!is.na(posthba1cfinal)) %>%
+  mutate(
+    semaglutide_type = ifelse(str_detect(tolower(drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide"),
+    semaglutide_type = factor(semaglutide_type, levels = c("S.c. Semaglutide", "Oral Semaglutide")),
+    observed_response = posthba1cfinal - prehba1c,
+    # Missing data indicators for key variables
+    missing_agetx = as.numeric(is.na(agetx)),
+    missing_t2dmduration = as.numeric(is.na(t2dmduration)),
+    missing_prehba1c = as.numeric(is.na(prehba1c)),
+    missing_preegfr = as.numeric(is.na(preegfr)),
+    missing_pretotalcholesterol = as.numeric(is.na(pretotalcholesterol)),
+    missing_prehdl = as.numeric(is.na(prehdl)),
+    missing_prealt = as.numeric(is.na(prealt))
+  )
+
+## Clinical variables for characteristics table
+clinical_vars_semaglutide <- c(
+  "agetx", "missing_agetx", "t2dmduration", "missing_t2dmduration", "ethnicity", "imd5", "smoke", 
+  "prebmi", "prehba1c", "missing_prehba1c", "preegfr", "missing_preegfr", "pretotalcholesterol", "missing_pretotalcholesterol", 
+  "prehdl", "missing_prehdl", "prealt", "missing_prealt", "drugline", "ncurrtx", "hba1cmonth", "posthba1cfinal", "observed_response"
+)
+
+semaglutide_type_table <- CreateTableOne(
+  vars = clinical_vars_semaglutide,
+  strata = "semaglutide_type",
+  data = analysis_semaglutide_characteristics,
+  factorVars = c("ethnicity", "imd5", "smoke", "drugline", "ncurrtx", "missing_agetx", "missing_t2dmduration", "missing_prehba1c", "missing_preegfr", "missing_pretotalcholesterol", "missing_prehdl", "missing_prealt"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+## Export table
+semaglutide_type_table_df <- print(
+  semaglutide_type_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE
+)
+
+# Add overall column manually
+semaglutide_type_overall_table <- CreateTableOne(
+  vars = clinical_vars_semaglutide,
+  data = analysis_semaglutide_characteristics,
+  factorVars = c("ethnicity", "imd5", "smoke", "drugline", "ncurrtx", "missing_agetx", "missing_t2dmduration", "missing_prehba1c", "missing_preegfr", "missing_pretotalcholesterol", "missing_prehdl", "missing_prealt"),
+  includeNA = TRUE,
+  test = FALSE
+)
+
+semaglutide_type_overall_table_df <- print(
+  semaglutide_type_overall_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE,
+  includeNA = TRUE
+)
+
+# Combine tables
+semaglutide_type_table_combined <- cbind(semaglutide_type_table_df, Overall = semaglutide_type_overall_table_df)
+
+write.csv(semaglutide_type_table_combined, "Outputs/04.characteristics_semaglutide_by_type.csv", row.names = TRUE)
+
 
 # Analysis of HbA1c #########################################
 
