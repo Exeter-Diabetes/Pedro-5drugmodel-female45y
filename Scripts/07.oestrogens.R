@@ -150,7 +150,7 @@ female45y <- female45y %>%
 
 # Model effect size of having taken oestrogen on treatment response
 # Overall effect
-lm_oestrogen_effect <- lm(observed_response ~ oestrogen, data = female45y)
+lm_oestrogen_effect <- lm(observed_response ~ oestrogen + prehba1c, data = female45y)
 summary(lm_oestrogen_effect)
 coef_oestrogen <- coef(summary(lm_oestrogen_effect))["oestrogenYes", "Estimate"]
 se_oestrogen <- coef(summary(lm_oestrogen_effect))["oestrogenYes", "Std. Error"]
@@ -166,7 +166,7 @@ drug_classes <- unique(female45y$drugclass)
 cat("\nEffect size of oestrogen by drug class:\n")
 for (dc in drug_classes) {
     subdata <- female45y %>% filter(drugclass == dc)
-    lm_dc <- lm(observed_response ~ oestrogen, data = subdata)
+    lm_dc <- lm(observed_response ~ oestrogen + prehba1c, data = subdata)
     coef_dc <- coef(summary(lm_dc))["oestrogenYes", "Estimate"]
     se_dc <- coef(summary(lm_dc))["oestrogenYes", "Std. Error"]
     ci_low_dc <- coef_dc - 1.96 * se_dc
@@ -185,7 +185,7 @@ for (dc in drug_classes) {
 
 
 # Overall effect
-lm_oestrogen_weight <- lm(weight_response ~ oestrogen, data = female45y)
+lm_oestrogen_weight <- lm(weight_response ~ oestrogen + preweight, data = female45y)
 summary(lm_oestrogen_weight)
 coef_oestrogen_wt <- coef(summary(lm_oestrogen_weight))["oestrogenYes", "Estimate"]
 se_oestrogen_wt <- coef(summary(lm_oestrogen_weight))["oestrogenYes", "Std. Error"]
@@ -201,7 +201,7 @@ cat(sprintf("Coefficient: %.2f\n95%% CI: [%.2f, %.2f]\n", coef_oestrogen_wt, ci_
 cat("\nEffect size of oestrogen on weight response by drug class:\n")
 for (dc in unique(female45y$drugclass)) {
     subdata <- female45y %>% filter(drugclass == dc)
-    lm_dc_wt <- lm(weight_response ~ oestrogen, data = subdata)
+    lm_dc_wt <- lm(weight_response ~ oestrogen + preweight, data = subdata)
     coef_dc_wt <- coef(summary(lm_dc_wt))["oestrogenYes", "Estimate"]
     se_dc_wt <- coef(summary(lm_dc_wt))["oestrogenYes", "Std. Error"]
     ci_low_dc_wt <- coef_dc_wt - 1.96 * se_dc_wt
