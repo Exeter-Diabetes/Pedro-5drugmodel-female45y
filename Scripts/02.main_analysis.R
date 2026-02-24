@@ -246,6 +246,11 @@ rank1_optimal <- analysis_primaryoutcome %>%
 rank1_optimal %>%
   count(pred.rank1_drug_name) %>%
   print()
+#   pred.rank1_drug_name    n
+# 1                 GLP1 5119
+# 2                SGLT2 6690
+# 3                   SU  271
+# 4                  TZD  950
 
 analysis_primaryoutcome %>%
   select(drugclass) %>%
@@ -255,6 +260,8 @@ analysis_primaryoutcome %>%
   ) %>%
   select(concordant) %>%
   table()
+# Concordant Discordant 
+#       2237      10793 
 
 analysis_primaryoutcome %>%
   select(drugclass) %>%
@@ -265,6 +272,8 @@ analysis_primaryoutcome %>%
   select(concordant) %>%
   table() %>%
   prop.table()
+# Concordant Discordant 
+#  0.1716807  0.8283193 
 
 tolerance3_optimal <- analysis_primaryoutcome %>%
   cateval::get_best_drugs(
@@ -310,7 +319,7 @@ overall_benefit_calibration_rank1_estimate_value <- cateval::compute_overall_ben
   match.exact = c("hba1c_group")
 )
 #       mean     coef coef_low coef_high n_groups    n
-# 1 6.064008 5.727215 4.875902  6.578528        1 2324
+# 1 6.049731 5.990057 5.128141  6.851973        1 2234
 
 
 
@@ -434,7 +443,7 @@ plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
   geom_point() +
   geom_errorbar() +
-  geom_smooth(method = "lm", formula = y ~ poly(x, 3), se = TRUE) +
+  geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
   theme_minimal() +
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n), " matched pairs)"))
 
