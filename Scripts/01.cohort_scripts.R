@@ -96,7 +96,7 @@ analysis_females45y %>%
   count() %>% print()
 
 
-# valid baseline HbA1c data
+# valid baseline HbA1c data & BMI
 analysis_females45y %>% group_by(multi_drug_start_class) %>% summarise(n=n()) %>% print()
 analysis_females45y %>% mutate(timeprevcombo_class_cat = ifelse(timeprevcombo_class < 61, "less_than_61", "61_or_more")) %>%
   group_by(timeprevcombo_class_cat) %>% summarise(n=n()) %>% print()
@@ -107,6 +107,8 @@ analysis_females45y %>% filter(!is.na(prehba1c)) %>% mutate(prehba1c_cat = case_
   prehba1c > 110 ~ "greater_than_110"
 )) %>%
   group_by(prehba1c_cat) %>% summarise(n=n()) %>% print()
+analysis_females45y %>% group_by(is.na(prebmi)) %>% summarise(n=n()) %>% print()
+
 
 analysis_females45y <- analysis_females45y %>%
   ## Exclusions
@@ -115,11 +117,13 @@ analysis_females45y <- analysis_females45y %>%
   ### missing HbA1c
   ### baseline HbA1c<53
   ### baseline HbA1c>120
+  ### missing BMI
   filter(multi_drug_start_class == 0) %>%
   filter(timeprevcombo_class >= 61) %>%
   filter(!is.na(prehba1c)) %>%
   filter(prehba1c >= 53) %>%
-  filter(prehba1c <= 110)
+  filter(prehba1c <= 110) %>%
+  filter(!is.na(prebmi))
 
 
 # Final cohort
@@ -201,7 +205,7 @@ analysis_females45y_semaglutide %>%
   count() %>% print()
 
 
-# valid baseline HbA1c data
+# valid baseline HbA1c data & BMI
 analysis_females45y_semaglutide %>% group_by(multi_drug_start_class) %>% summarise(n=n()) %>% print()
 analysis_females45y_semaglutide %>% mutate(timeprevcombo_class_cat = ifelse(timeprevcombo_class < 61, "less_than_61", "61_or_more")) %>%
   group_by(timeprevcombo_class_cat) %>% summarise(n=n()) %>% print()
@@ -212,6 +216,7 @@ analysis_females45y_semaglutide %>% filter(!is.na(prehba1c)) %>% mutate(prehba1c
   prehba1c > 110 ~ "greater_than_110"
 )) %>%
   group_by(prehba1c_cat) %>% summarise(n=n()) %>% print()
+analysis_females45y_semaglutide %>% group_by(is.na(prebmi)) %>% summarise(n=n()) %>% print()
 
 analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ## Exclusions
@@ -220,11 +225,13 @@ analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ### missing HbA1c
   ### baseline HbA1c<53
   ### baseline HbA1c>120
+  ### missing BMI
   filter(multi_drug_start_class == 0) %>%
   filter(timeprevcombo_class >= 61) %>%
   filter(!is.na(prehba1c)) %>%
   filter(prehba1c >= 53) %>%
-  filter(prehba1c <= 110)
+  filter(prehba1c <= 110) %>%
+  filter(!is.na(prebmi))
 
 
 # Final cohort
