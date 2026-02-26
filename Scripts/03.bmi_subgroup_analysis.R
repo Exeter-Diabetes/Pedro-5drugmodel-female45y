@@ -202,6 +202,111 @@ drug_colours_github <- c(
   "TZD" = "#D55E00"
 )
 
+## HbA1c target achievement plots (overall and by BMI group)
+drug_colours_with_all <- c(drug_colours_github, "All" = "grey70")
+
+calc_target_summary <- function(data, group_vars = NULL) {
+  data_with_all <- bind_rows(
+    data %>% mutate(drugclass = as.character(drugclass)),
+    data %>% mutate(drugclass = "All")
+  )
+
+  if (is.null(group_vars)) {
+    summary_df <- data_with_all %>%
+      group_by(drugclass) %>%
+      summarise(
+        n = n(),
+        achieved = sum(posthba1cfinal < 58, na.rm = TRUE),
+        .groups = "drop"
+      )
+  } else {
+    summary_df <- data_with_all %>%
+      group_by(across(all_of(group_vars)), drugclass) %>%
+      summarise(
+        n = n(),
+        achieved = sum(posthba1cfinal < 58, na.rm = TRUE),
+        .groups = "drop"
+      )
+  }
+
+  summary_df %>%
+    mutate(
+      percent = achieved / n * 100,
+      ci = purrr::map2(achieved, n, ~ stats::prop.test(.x, .y)$conf.int),
+      ci_low = purrr::map_dbl(ci, 1) * 100,
+      ci_high = purrr::map_dbl(ci, 2) * 100
+    ) %>%
+    select(-ci)
+}
+
+target_overall <- calc_target_summary(
+  analysis_primaryoutcome_BMI %>% filter(!is.na(posthba1cfinal))
+)
+
+plot_target_overall <- target_overall %>%
+  mutate(drugclass = factor(drugclass, levels = c("SGLT2", "GLP1", "DPP4", "SU", "TZD", "All"))) %>%
+  ggplot(aes(x = drugclass, y = percent, fill = drugclass)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.7) +
+  scale_fill_manual(
+    values = drug_colours_with_all,
+    labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD", "All" = "All")
+  ) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD", "All" = "All")) +
+  labs(
+    x = NULL,
+    y = "% achieving target",
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "none"
+  )
+
+pdf("Outputs/03.hba1c_target_overall.pdf", width = 7, height = 4)
+print(plot_target_overall)
+dev.off()
+
+target_by_bmi <- calc_target_summary(
+  analysis_primaryoutcome_BMI %>% filter(!is.na(posthba1cfinal), bmi_category != "Missing"),
+  group_vars = c("bmi_category")
+)
+
+target_table <- bind_rows(
+  target_by_bmi,
+  target_overall %>% mutate(bmi_category = "Overall")
+) %>%
+  select(bmi_category, drugclass, n, achieved, percent, ci_low, ci_high) %>%
+  arrange(bmi_category, drugclass)
+
+write.csv(target_table, "Outputs/03.hba1c_target_by_bmi_and_overall.csv", row.names = FALSE)
+
+plot_target_bmi <- target_by_bmi %>%
+  mutate(drugclass = factor(drugclass, levels = c("SGLT2", "GLP1", "DPP4", "SU", "TZD", "All"))) %>%
+  ggplot(aes(x = drugclass, y = percent, fill = drugclass)) +
+  geom_col(width = 0.7, color = "black", size = 0.1) +
+  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.7) +
+  scale_fill_manual(
+    values = drug_colours_with_all,
+    labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD", "All" = "All")
+  ) +
+  scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD", "All" = "All")) +
+  facet_wrap(~bmi_category, nrow = 1) +
+  labs(
+    x = NULL,
+    y = "% achieving target",
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 45, hjust = 1),
+    legend.position = "none",
+    panel.spacing = unit(1, "lines")
+  )
+
+pdf("Outputs/03.hba1c_target_by_bmi.pdf", width = 12, height = 4)
+print(plot_target_bmi)
+dev.off()
+
 ## Observed response
 bmi_drug_hba1c_observed <- analysis_primaryoutcome_BMI %>%
   filter(!is.na(bmi_category), bmi_category != "Missing") %>%
@@ -349,16 +454,24 @@ analysis_secondaryoutcomes <- analysis_edited %>%
     ),
     bmi_category = factor(bmi_category, 
                          levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
-    weight_response = postweightfinal - preweight,
+    weight_response = (postweightfinal - preweight) / preweight * 100,
     sbp_response = postsbpfinal - presbp,
+    hba1c_response = posthba1cfinal - prehba1c,
     # Missing data indicators
     missing_weight_response = as.numeric(is.na(weight_response)),
     missing_sbp_response = as.numeric(is.na(sbp_response)),
+    missing_hba1c_response = as.numeric(is.na(hba1c_response)),
     missing_preweight = as.numeric(is.na(preweight)),
     missing_postweight = as.numeric(is.na(postweightfinal)),
     missing_presbp = as.numeric(is.na(presbp)),
     missing_postsbp = as.numeric(is.na(postsbpfinal)),
     missing_discontinuation = as.numeric(is.na(stopdrug_3m_3mFU)),
+    # HbA1c response by drug class
+    hba1c_response_SGLT2 = ifelse(drugclass == "SGLT2", hba1c_response, NA),
+    hba1c_response_GLP1 = ifelse(drugclass == "GLP1", hba1c_response, NA),
+    hba1c_response_DPP4 = ifelse(drugclass == "DPP4", hba1c_response, NA),
+    hba1c_response_SU = ifelse(drugclass == "SU", hba1c_response, NA),
+    hba1c_response_TZD = ifelse(drugclass == "TZD", hba1c_response, NA),
     # Weight response by drug class
     weight_response_SGLT2 = ifelse(drugclass == "SGLT2", weight_response, NA),
     weight_response_GLP1 = ifelse(drugclass == "GLP1", weight_response, NA),
@@ -382,6 +495,8 @@ analysis_secondaryoutcomes <- analysis_edited %>%
 ## Table of characteristics for secondary outcomes
 secondary_vars <- c(
   "drugclass",
+  "prehba1c", "posthba1cfinal", "hba1c_response", "missing_hba1c_response",
+  "hba1c_response_SGLT2", "hba1c_response_GLP1", "hba1c_response_DPP4", "hba1c_response_SU", "hba1c_response_TZD",
   "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response", "missing_weight_response",
   "weight_response_SGLT2", "weight_response_GLP1", "weight_response_DPP4", "weight_response_SU", "weight_response_TZD",
   "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response", "missing_sbp_response",
@@ -395,7 +510,7 @@ secondary_table <- CreateTableOne(
   vars = secondary_vars,
   strata = "bmi_category",
   data = analysis_secondaryoutcomes,
-  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
+  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response", "missing_hba1c_response",
                  "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y",
                  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
   includeNA = TRUE,
@@ -415,7 +530,7 @@ secondary_table_df <- print(
 secondary_overall_table <- CreateTableOne(
   vars = secondary_vars,
   data = analysis_secondaryoutcomes,
-  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
+  factorVars = c("drugclass", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response", "missing_hba1c_response",
                  "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y",
                  "discontinuation_SGLT2", "discontinuation_GLP1", "discontinuation_DPP4", "discontinuation_SU", "discontinuation_TZD"),
   includeNA = TRUE,
@@ -454,7 +569,7 @@ weight_bmi_data <- analysis_edited %>%
     analysis_additional_outcomes %>% 
       select(pated, preweight, postweightfinal), by = "pated"
   ) %>%
-  filter(!is.na(postweightfinal) & !is.na(preweight))
+  filter(!is.na(postweightfinal) & !is.na(preweight) & preweight > 0)
 
 # Get total n for each BMI category for weight plot
 weight_bmi_totals <- weight_bmi_data %>%
@@ -465,8 +580,8 @@ weight_drug_observed <- weight_bmi_data %>%
   group_by(bmi_category, drugclass) %>%
   summarise(
     n = n(),
-    response = mean(postweightfinal - preweight, na.rm = TRUE),
-    se = sd(postweightfinal - preweight, na.rm = TRUE) / sqrt(sum(!is.na(postweightfinal - preweight))),
+    response = mean((postweightfinal - preweight) / preweight * 100, na.rm = TRUE),
+    se = sd((postweightfinal - preweight) / preweight * 100, na.rm = TRUE) / sqrt(sum(!is.na((postweightfinal - preweight) / preweight))),
     ci_low = response - 1.96 * se,
     ci_high = response + 1.96 * se,
     .groups = "drop"
@@ -489,7 +604,7 @@ plot_weight_changed <- weight_drug_observed %>%
   facet_wrap(~facet_label, nrow = 1) +
   labs(
     x = NULL,
-    y = "kg",
+    y = "%",
     title = "Weight change"
   ) +
   theme_minimal() +
@@ -732,7 +847,7 @@ dev.off()
 
 
 # Combine and save plots (hba1c and weight)
-combined_hba1c_weight_plot <- plot_bmi_side_by_side / plot_weight_changed + labs(y = "Weight response (kg)") + theme(plot.title = element_blank()) +
+combined_hba1c_weight_plot <- plot_bmi_side_by_side / plot_weight_changed + labs(y = "Weight response (%)") + theme(plot.title = element_blank()) +
   plot_layout(guides = "collect") &
   theme(
     legend.position = "bottom",
