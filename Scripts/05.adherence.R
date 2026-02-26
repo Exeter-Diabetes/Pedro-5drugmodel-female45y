@@ -628,7 +628,7 @@ plot_calibration_mpr_low <- overall_benefit_calibration_mpr_low %>%
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
   geom_point() +
   geom_errorbar() +
-  geom_smooth(method = "lm", formula = y ~ poly(x, 3), se = TRUE) +
+  geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
   theme_minimal() +
   labs(
     x = "Predicted HbA1c benefit (mmol/mol)", 
@@ -643,7 +643,7 @@ plot_calibration_mpr_high <- overall_benefit_calibration_mpr_high %>%
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
   geom_point() +
   geom_errorbar() +
-  geom_smooth(method = "lm", formula = y ~ poly(x, 3), se = TRUE) +
+  geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
   theme_minimal() +
   labs(
     x = "Predicted HbA1c benefit (mmol/mol)", 
