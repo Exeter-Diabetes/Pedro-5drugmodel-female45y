@@ -150,7 +150,10 @@ analysis_female45y_semaglutide_raw <- analysis_female45y_semaglutide_raw %>%
     imd_decile, smoking_cat,
     prebmi, prehba1c, preegfr, pretotalcholesterol, prehdl, prealt,
     drugline_all, MFN, SGLT2, GLP1, DPP4, TZD, SU, 
-    posthba1c12m, posthba1c12mdate, posthba1c6m, posthba1c6mdate
+    posthba1c12m, posthba1c12mdate, posthba1c6m, posthba1c6mdate,
+    postweight12m, postweight6m, preweight,
+    presbp, postsbp12m, postsbp6m,
+    stopdrug_3m_3mFU, postdrug_first_dka, postdrug_first_hypoglycaemia
   ) %>%
   collect() %>%
   mutate(patid=as.character(patid)) %>%
@@ -204,6 +207,17 @@ analysis_semaglutide_edited <- analysis_female45y_semaglutide_raw %>%
   )
   )) %>%
   as.data.frame()
+
+
+analysis_additional_outcomes <- analysis_female45y_semaglutide_raw %>%
+  mutate(
+    pated = paste(patid, dstartdate, drug_class, sep = "."),
+    postweightfinal = ifelse(!is.na(postweight12m), postweight12m, postweight6m),
+    postsbpfinal = ifelse(!is.na(postsbp12m), postsbp12m, postsbp6m),
+    dka_within_1y = ifelse(!is.na(postdrug_first_dka) & as.numeric(difftime(postdrug_first_dka, dstartdate, units = "days")) <= 365, 1, 0),
+    hypoglycaemia_within_1y = ifelse(!is.na(postdrug_first_hypoglycaemia) & as.numeric(difftime(postdrug_first_hypoglycaemia, dstartdate, units = "days")) <= 365, 1, 0)
+  ) %>%
+  select(pated, drug_substance, preweight, postweightfinal, presbp, postsbpfinal, stopdrug_3m_3mFU, dka_within_1y, hypoglycaemia_within_1y)
 
 
 # Imputation of missing data for semaglutide #########################################
@@ -442,450 +456,346 @@ analysis_glp1_semaglutide %>%
   print()
 
 
+## Model comparing all GLP-1RA (pre HbA1c adjusted)
 model_glp1 <- lm(posthba1cfinal ~ drug_class_new + prehba1c, data = analysis_glp1_semaglutide)
-
-# Predictions table for drugline == 2, ncurrtx = 1
-avg_prehba1c_glp1 <- mean(analysis_glp1_semaglutide$prehba1c, na.rm = TRUE)
-
-pred_data_glp1 <- expand_grid(
-  drug_class_new = unique(analysis_glp1_semaglutide$drug_class_new),
-  prehba1c = avg_prehba1c_glp1,
-  drugline = factor("2", levels = c("2", "3", "4", "5+")),
-  ncurrtx = factor("1", levels = c("1", "2", "3", "4+"))
-)
-
-pred_fit_glp1 <- predict(model_glp1, newdata = pred_data_glp1, se.fit = TRUE)
-
-pred_table_glp1 <- pred_data_glp1 %>%
-  mutate(
-    pred_hba1c = pred_fit_glp1$fit,
-    se = pred_fit_glp1$se.fit,
-    ci_lower = pred_hba1c - 1.96 * se,
-    ci_upper = pred_hba1c + 1.96 * se
-  ) %>%
-  select(-se)
-
-print(pred_table_glp1)
-#   drug_class_new   prehba1c drugline ncurrtx pred_hba1c ci_lower ci_upper
-#   <fct>               <dbl> <fct>    <fct>        <dbl>    <dbl>    <dbl>
-# 1 Other GLP-1RA        75.2 2        1             65.9     65.1     66.8
-# 2 S.c. Semaglutide     75.2 2        1             56.2     54.7     57.7
-# 3 Oral Semaglutide     75.2 2        1             65.5     62.8     68.2
-
 
 
 ##################################
 
 # Observed outcomes #########################################
 
-## Observed outcomes by drug type
-obs_table_glp1 <- analysis_glp1_semaglutide %>%
-  mutate(drug_class_new_2 = factor(drug_class_new, levels = c("Other GLP-1RA", "S.c. Semaglutide", "Oral Semaglutide"), labels = c("Other GLP-1RA", "S.c. Semaglutide", "Other GLP-1RA"))) %>%
-  group_by(drug_class_new_2) %>%
-  summarise(
-    n = n(),
-    obs_hba1c = mean(posthba1cfinal, na.rm = TRUE),
-    se = sd(posthba1cfinal, na.rm = TRUE) / sqrt(sum(!is.na(posthba1cfinal))),
-    ci_lower = obs_hba1c - 1.96 * se,
-    ci_upper = obs_hba1c + 1.96 * se,
-    .groups = "drop"
-  ) %>%
-  select(-se)
+## HbA1c change by drug type (linear regression adjusted by baseline)
+analysis_edited_hba1c <- analysis_semaglutide_characteristics %>%
+  filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
 
-print(obs_table_glp1)
-#   drug_class_new_2     n obs_hba1c ci_lower ci_upper
-#   <fct>            <int>     <dbl>    <dbl>    <dbl>
-# 1 Other GLP-1RA     1515      66.2     65.3     67.1
-# 2 S.c. Semaglutide   414      55.1     53.5     56.6
+lm_hba1c_change <- lm(posthba1cfinal ~ prehba1c + semaglutide_type, data = analysis_edited_hba1c)
 
-## Observed outcomes by drug_class_new and BMI category
-# Get BMI categories from pre-imputation dataset
+ref_prehba1c <- mean(model.frame(lm_hba1c_change)$prehba1c, na.rm = TRUE)
+prediction_grid_hba1c <- data.frame(
+  prehba1c = ref_prehba1c,
+  semaglutide_type = factor(c("S.c. Semaglutide", "Oral Semaglutide"), levels = c("S.c. Semaglutide", "Oral Semaglutide"))
+)
 
-obs_table_glp1_bmi <- analysis_glp1_semaglutide %>%
-  left_join(analysis_edited %>%
-  select(pated, prebmi) %>%
+hba1c_change_pred <- predict(lm_hba1c_change, newdata = prediction_grid_hba1c, interval = "confidence")
+
+hba1c_change_results <- prediction_grid_hba1c %>%
   mutate(
-    bmi_category = case_when(
-      is.na(prebmi) ~ "Missing",
-      prebmi < 30 ~ "BMI: <30 kg/m²",
-      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
-      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
-      TRUE ~ "BMI: >=40 kg/m²"
-    ),
-    bmi_category = factor(bmi_category, 
-                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing"))
+    response = hba1c_change_pred[, "fit"] - ref_prehba1c,
+    ci_low = hba1c_change_pred[, "lwr"] - ref_prehba1c,
+    ci_high = hba1c_change_pred[, "upr"] - ref_prehba1c
   ) %>%
-  select(pated, bmi_category), by = "pated") %>%
-  group_by(bmi_category, drug_class_new) %>%
+  select(semaglutide_type, response, ci_low, ci_high)
+
+
+## Target HbA1c < 7% by drug type (logistic regression adjusted by baseline)
+analysis_edited_target <- analysis_semaglutide_characteristics %>%
+  filter(!is.na(prehba1c) & !is.na(posthba1cfinal)) %>%
+  mutate(target_hba1c = ifelse(posthba1cfinal < 53, 1, 0))
+
+glm_target_hba1c <- glm(target_hba1c ~ prehba1c + semaglutide_type, data = analysis_edited_target, family = binomial)
+
+ref_prehba1c_target <- mean(model.frame(glm_target_hba1c)$prehba1c, na.rm = TRUE)
+prediction_grid_target <- data.frame(
+  prehba1c = ref_prehba1c_target,
+  semaglutide_type = factor(c("S.c. Semaglutide", "Oral Semaglutide"), levels = c("S.c. Semaglutide", "Oral Semaglutide"))
+)
+
+target_hba1c_pred <- predict(glm_target_hba1c, newdata = prediction_grid_target, type = "link", se.fit = TRUE)
+
+target_hba1c_results <- prediction_grid_target %>%
+  mutate(
+    response = plogis(target_hba1c_pred$fit),
+    ci_low = plogis(target_hba1c_pred$fit - 1.96 * target_hba1c_pred$se.fit),
+    ci_high = plogis(target_hba1c_pred$fit + 1.96 * target_hba1c_pred$se.fit)
+  ) %>%
+  select(semaglutide_type, response, ci_low, ci_high)
+
+
+
+
+## Weight change by drug class (lm model adjusted by baseline)
+analysis_edited_weight <- analysis_additional_outcomes %>%
+  select(-drug_substance) %>%
+  left_join(analysis_semaglutide_characteristics, by = "pated") %>%
+  filter(!is.na(preweight) & !is.na(postweightfinal))
+
+lm_weight_change <- lm(postweightfinal ~ preweight + semaglutide_type, data = analysis_edited_weight)
+
+ref_preweight <- mean(model.frame(lm_weight_change)$preweight, na.rm = TRUE)
+prediction_grid_weight <- data.frame(
+  preweight = ref_preweight,
+  semaglutide_type = factor(c("S.c. Semaglutide", "Oral Semaglutide"), levels = c("S.c. Semaglutide", "Oral Semaglutide"))
+)
+
+weight_change_pred <- predict(lm_weight_change, newdata = prediction_grid_weight, interval = "confidence")
+
+weight_change_results <- prediction_grid_weight %>%
+  mutate(
+    response = weight_change_pred[, "fit"] - ref_preweight,
+    ci_low = weight_change_pred[, "lwr"] - ref_preweight,
+    ci_high = weight_change_pred[, "upr"] - ref_preweight
+  ) %>%
+  select(semaglutide_type, response, ci_low, ci_high)
+
+
+## SBP change by drug class (lm model adjusted by baseline)
+analysis_edited_sbp <- analysis_additional_outcomes %>%
+  select(-drug_substance) %>%
+  left_join(analysis_semaglutide_characteristics, by = "pated") %>%
+  filter(!is.na(presbp) & !is.na(postsbpfinal))
+
+lm_sbp_change <- lm(postsbpfinal ~ presbp + semaglutide_type, data = analysis_edited_sbp)
+
+ref_presbp <- mean(model.frame(lm_sbp_change)$presbp, na.rm = TRUE)
+prediction_grid_sbp <- data.frame(
+  presbp = ref_presbp,
+  semaglutide_type = factor(c("S.c. Semaglutide", "Oral Semaglutide"), levels = c("S.c. Semaglutide", "Oral Semaglutide"))
+)
+
+sbp_change_pred <- predict(lm_sbp_change, newdata = prediction_grid_sbp, interval = "confidence")
+
+sbp_change_results <- prediction_grid_sbp %>%
+  mutate(
+    response = sbp_change_pred[, "fit"] - ref_presbp,
+    ci_low = sbp_change_pred[, "lwr"] - ref_presbp,
+    ci_high = sbp_change_pred[, "upr"] - ref_presbp
+  ) %>%
+  select(semaglutide_type, response, ci_low, ci_high)
+
+
+## Discontinuation by drug class (logistic regression unadjusted)
+analysis_edited_discontinuation <- analysis_additional_outcomes %>%
+  mutate(
+    semaglutide_type = ifelse(str_detect(tolower(drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide"),
+    semaglutide_type = factor(semaglutide_type, levels = c("S.c. Semaglutide", "Oral Semaglutide"))
+  ) %>%
+  filter(!is.na(stopdrug_3m_3mFU))
+
+discontinuation_results <- analysis_edited_discontinuation %>%
+  group_by(semaglutide_type) %>%
   summarise(
     n = n(),
-    obs_hba1c = mean(posthba1cfinal, na.rm = TRUE),
-    se = sd(posthba1cfinal, na.rm = TRUE) / sqrt(sum(!is.na(posthba1cfinal))),
-    ci_lower = obs_hba1c - 1.96 * se,
-    ci_upper = obs_hba1c + 1.96 * se,
+    events = sum(stopdrug_3m_3mFU, na.rm = TRUE),
     .groups = "drop"
   ) %>%
-  select(-se)
+  rowwise() %>%
+  mutate(
+    response = events / n,
+    ci_low = binom.test(events, n)$conf.int[1],
+    ci_high = binom.test(events, n)$conf.int[2]
+  ) %>%
+  ungroup() %>%
+  select(semaglutide_type, response, ci_low, ci_high)
 
-print(obs_table_glp1_bmi)
 
-# Plot of observed outcomes by BMI category and drug_class_new
-# Define colors for GLP-1 drugs
-glp1_colours <- c(
-  "Other GLP-1RA" = "#56B4E9",
+## DKA by drug class (logistic regression unadjusted)
+analysis_edited_dka <- analysis_additional_outcomes %>%
+  mutate(
+    semaglutide_type = ifelse(str_detect(tolower(drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide"),
+    semaglutide_type = factor(semaglutide_type, levels = c("S.c. Semaglutide", "Oral Semaglutide"))
+  ) %>%
+  filter(!is.na(dka_within_1y))
+
+dka_results <- analysis_edited_dka %>%
+  group_by(semaglutide_type) %>%
+  summarise(
+    n = n(),
+    events = sum(dka_within_1y, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  rowwise() %>%
+  mutate(
+    response = events / n,
+    ci_low = binom.test(events, n)$conf.int[1],
+    ci_high = binom.test(events, n)$conf.int[2]
+  ) %>%
+  ungroup() %>%
+  select(semaglutide_type, response, ci_low, ci_high)
+
+
+## Table of values
+
+### Per-outcome N by drug class (matching rows used in each analysis)
+n_hba1c <- model.frame(lm_hba1c_change) %>%
+  count(semaglutide_type, name = "n") %>%
+  mutate(events = NA_real_)
+
+n_target_hba1c <- analysis_edited_target %>%
+  group_by(semaglutide_type) %>%
+  summarise(
+    n = n(),
+    events = sum(target_hba1c, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+n_weight <- model.frame(lm_weight_change) %>%
+  count(semaglutide_type, name = "n") %>%
+  mutate(events = NA_real_)
+
+n_sbp <- model.frame(lm_sbp_change) %>%
+  count(semaglutide_type, name = "n") %>%
+  mutate(events = NA_real_)
+
+n_discontinuation <- analysis_edited_discontinuation %>%
+  group_by(semaglutide_type) %>%
+  summarise(
+    n = n(),
+    events = sum(stopdrug_3m_3mFU, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+n_dka <- analysis_edited_dka %>%
+  group_by(semaglutide_type) %>%
+  summarise(
+    n = n(),
+    events = sum(dka_within_1y, na.rm = TRUE),
+    .groups = "drop"
+  )
+
+
+build_outcome_section <- function(outcome_name, results_df, n_df) {
+  results_df %>%
+    left_join(n_df, by = "semaglutide_type") %>%
+    mutate(
+      event_n = events,
+      mean_value = response
+    ) %>%
+    select(semaglutide_type, n, event_n, mean_value, ci_low, ci_high) %>%
+
+    pivot_longer(
+      cols = c(n, event_n, mean_value, ci_low, ci_high),
+      names_to = "statistic",
+      values_to = "value"
+    ) %>%
+    group_by(statistic) %>%
+    filter(!(statistic == "event_n" & all(is.na(value)))) %>%
+    ungroup() %>%
+    mutate(
+      statistic = factor(statistic, levels = c("n", "event_n", "mean_value", "ci_low", "ci_high"),
+                         labels = c("N", "Events", "Mean", "CI low", "CI high")),
+      outcome = outcome_name
+    ) %>%
+    select(outcome, statistic, semaglutide_type, value) %>%
+    pivot_wider(names_from = semaglutide_type, values_from = value)
+}
+
+outcomes_table <- bind_rows(
+  build_outcome_section("HbA1c change", hba1c_change_results, n_hba1c),
+  build_outcome_section("Target HbA1c <53 mmol/mol", target_hba1c_results, n_target_hba1c),
+  build_outcome_section("Weight change", weight_change_results, n_weight),
+  build_outcome_section("SBP change", sbp_change_results, n_sbp),
+  build_outcome_section("Discontinuation", discontinuation_results, n_discontinuation),
+  build_outcome_section("DKA", dka_results, n_dka)
+)
+
+### Save table
+write.csv(outcomes_table, "Outputs/05.outcomes_by_semaglutide_type.csv", row.names = FALSE)
+
+
+## Plot of outcomes by semaglutide type
+
+semaglutide_order <- c("S.c. Semaglutide", "Oral Semaglutide")
+
+semaglutide_colours <- c(
   "S.c. Semaglutide" = "#66C2A5",
   "Oral Semaglutide" = "#FC8D62"
 )
 
-# Create BMI categories from pre-imputation dataset
-bmi_categories_glp1 <- analysis_edited %>%
-  select(pated, prebmi) %>%
-  mutate(
-    bmi_category = case_when(
-      is.na(prebmi) ~ "Missing",
-      prebmi < 30 ~ "BMI: <30 kg/m²",
-      prebmi < 35 ~ "BMI: 30-<35 kg/m²",
-      prebmi < 40 ~ "BMI: 35-<40 kg/m²",
-      TRUE ~ "BMI: >=40 kg/m²"
-    ),
-    bmi_category = factor(bmi_category, 
-                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing", "Overall"))
-  ) %>%
-  select(pated, bmi_category)
-
-# Calculate HbA1c response and combine BMI-stratified and overall
-obs_plot_data_glp1_bmi <- analysis_glp1_semaglutide %>%
-  left_join(bmi_categories_glp1, by = "pated") %>%
-  mutate(observed_response = posthba1cfinal - prehba1c)
-
-# Get BMI-stratified response
-bmi_response_glp1 <- obs_plot_data_glp1_bmi %>%
-  filter(bmi_category != "Overall") %>%
-  group_by(bmi_category, drug_class_new) %>%
-  summarise(
-    n = n(),
-    response = mean(observed_response, na.rm = TRUE),
-    se = sd(observed_response, na.rm = TRUE) / sqrt(sum(!is.na(observed_response))),
-    ci_low = response - 1.96 * se,
-    ci_high = response + 1.96 * se,
-    .groups = "drop"
-  ) %>%
-  rename(drug = drug_class_new)
-
-# Get overall response
-overall_response_glp1 <- obs_plot_data_glp1_bmi %>%
-  group_by(drug_class_new) %>%
-  summarise(
-    n = n(),
-    response = mean(observed_response, na.rm = TRUE),
-    se = sd(observed_response, na.rm = TRUE) / sqrt(sum(!is.na(observed_response))),
-    ci_low = response - 1.96 * se,
-    ci_high = response + 1.96 * se,
-    .groups = "drop"
-  ) %>%
-  rename(drug = drug_class_new) %>%
-  mutate(bmi_category = factor("Overall", levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing", "Overall")))
-
-# Combine BMI and overall
-plot_data_glp1_combined <- bind_rows(bmi_response_glp1, overall_response_glp1)
-
-# Get total n and create facet labels
-bmi_totals_glp1_combined <- plot_data_glp1_combined %>%
-  group_by(bmi_category) %>%
-  summarise(total_n = sum(n), .groups = "drop")
-
-obs_plot_glp1_bmi_final <- plot_data_glp1_combined %>%
-  left_join(bmi_totals_glp1_combined, by = "bmi_category")
-
-# Create facet labels for plot
-obs_plot_glp1_bmi_plot <- obs_plot_glp1_bmi_final %>%
-  mutate(
-    facet_label = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
-    facet_label = factor(facet_label, levels = unique(facet_label[order(match(bmi_category, c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing", "Overall")))]))
-  )
-
-# Plot side-by-side
-plot_glp1_bmi_side_by_side <- obs_plot_glp1_bmi_plot %>%
-  ggplot(aes(x = drug, y = response, fill = drug)) +
-  geom_col(width = 0.7, color = "black", size = 0.1) +
-  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
-  scale_fill_manual(values = glp1_colours, name = NULL) +
-  # scale_y_continuous(limits = c(-15, 0), breaks = seq(-15, 0, 5)) +
-  facet_wrap(~facet_label, nrow = 1) +
-  labs(
-    x = NULL,
-    y = "HbA1c response (mmol/mol)"
-  ) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_text(angle = 45, hjust = 1),
-    panel.spacing = unit(1, "lines"),
-    legend.position = "bottom",
-    strip.text = element_text(size = 10)
-  )
-
-ggsave(
-  paste0(output_path, "/05.glp1_semaglutide_obs_by_bmi.pdf"),
-  plot_glp1_bmi_side_by_side,
-  width = 14,
-  height = 4
-)
-
-# Plot for overall only
-plot_glp1_overall <- obs_plot_glp1_bmi_plot %>%
-  filter(bmi_category == "Overall") %>%
-  ggplot(aes(x = drug, y = response, fill = drug)) +
-  geom_col(width = 0.7, color = "black", size = 0.1) +
-  geom_errorbar(aes(ymin = ci_low, ymax = ci_high), width = 0.3, linewidth = 0.8, color = "black") +
-  scale_fill_manual(values = glp1_colours, name = NULL) +
-  # facet_wrap(~facet_label, nrow = 1) +
-  labs(
-    x = NULL,
-    y = "HbA1c response (mmol/mol)"
-  ) +
-  theme_minimal() +
-  theme(
-    axis.text.x = element_blank(),
-    legend.position = "bottom",
-  )
-
-ggsave(
-  paste0(output_path, "/05.glp1_semaglutide_obs_overall.pdf"),
-  plot_glp1_overall,
-  width = 6,
-  height = 3
-)
-
-# Export table to Excel
-writexl::write_xlsx(obs_plot_glp1_bmi_final, "Outputs/05.glp1_semaglutide_obs_by_bmi.xlsx")
-
-
-
-##################################
-
-# Secondary outcomes #########################################
-
-# Pull only additional outcomes and join back to the semaglutide cohort
-analysis_outcomes_only <- analysis_female45y_raw %>%
-  analysis$cached("analysis_female45y_semaglutide") %>%
-  select(
-    patid, dstartdate, drug_class, drug_substance,
-    preweight, postweight12m, postweight6m,
-    presbp, postsbp12m, postsbp6m,
-    stopdrug_3m_3mFU, postdrug_first_dka, postdrug_first_hypoglycaemia
-  ) %>%
-  filter(drug_substance == "Low-dose semaglutide" | drug_substance == "Oral semaglutide") %>%
-  collect() %>%
-  mutate(patid = as.character(patid)) %>%
-  mutate_if(is.integer64, as.integer) %>%
-  group_by(patid, dstartdate, drug_class) %>%
-  mutate(row = 1:n()) %>%
-  ungroup() %>%
-  filter(row == 1) %>%
-  select(-row) %>%
-  mutate(pated = paste(patid, dstartdate, drug_class, sep = ".")) %>%
-  mutate(
-    postweightfinal = ifelse(!is.na(postweight12m), postweight12m, postweight6m),
-    postsbpfinal = ifelse(!is.na(postsbp12m), postsbp12m, postsbp6m),
-    dka_within_1y = ifelse(!is.na(postdrug_first_dka) & as.numeric(difftime(postdrug_first_dka, dstartdate, units = "days")) <= 365, 1, 0),
-    hypoglycaemia_within_1y = ifelse(!is.na(postdrug_first_hypoglycaemia) & as.numeric(difftime(postdrug_first_hypoglycaemia, dstartdate, units = "days")) <= 365, 1, 0)
-  ) %>%
-  select(pated, preweight, postweightfinal, presbp, postsbpfinal, stopdrug_3m_3mFU, dka_within_1y, hypoglycaemia_within_1y)
-
-analysis_semaglutide_secondary <- analysis_semaglutide_edited %>%
-  mutate(
-    semaglutide_route = ifelse(
-      str_detect(tolower(drug_substance), "oral semaglutide"),
-      "Oral Semaglutide",
-      "S.c. Semaglutide"
-    ),
-    semaglutide_route = factor(semaglutide_route, levels = c("S.c. Semaglutide", "Oral Semaglutide"))
-  ) %>%
-  left_join(analysis_outcomes_only, by = "pated") %>%
-  mutate(patid = sub("\\..*$", "", pated)) %>%
-  filter(!(patid == "6678375721618" & drug_substance == "Low-dose semaglutide" & prealt == 16)) %>%
-  select(-patid) %>%
-  mutate(
-    weight_response = (postweightfinal - preweight) / preweight * 100,
-    sbp_response = postsbpfinal - presbp,
-    hba1c_response = posthba1cfinal - prehba1c,
-    missing_weight_response = as.numeric(is.na(weight_response)),
-    missing_sbp_response = as.numeric(is.na(sbp_response)),
-    missing_hba1c_response = as.numeric(is.na(hba1c_response)),
-    missing_preweight = as.numeric(is.na(preweight)),
-    missing_postweight = as.numeric(is.na(postweightfinal)),
-    missing_presbp = as.numeric(is.na(presbp)),
-    missing_postsbp = as.numeric(is.na(postsbpfinal)),
-    missing_discontinuation = as.numeric(is.na(stopdrug_3m_3mFU)),
-    missing_prehba1c = as.numeric(is.na(prehba1c)),
-    missing_posthba1c = as.numeric(is.na(posthba1cfinal))
-  )
-
-
-secondary_vars_semaglutide <- c(
-  "prehba1c", "missing_prehba1c", "posthba1cfinal", "missing_posthba1c", "hba1c_response", "missing_hba1c_response",
-  "preweight", "missing_preweight", "postweightfinal", "missing_postweight", "weight_response", "missing_weight_response",
-  "presbp", "missing_presbp", "postsbpfinal", "missing_postsbp", "sbp_response", "missing_sbp_response",
-  "stopdrug_3m_3mFU", "missing_discontinuation",
-  "dka_within_1y", "hypoglycaemia_within_1y"
-)
-
-secondary_table_semaglutide <- CreateTableOne(
-  vars = secondary_vars_semaglutide,
-  strata = "semaglutide_route",
-  data = analysis_semaglutide_secondary,
-  factorVars = c(
-    "missing_prehba1c", "missing_posthba1c", "missing_hba1c_response", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
-    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
-  ),
-  includeNA = TRUE,
-  test = FALSE
-)
-
-secondary_table_semaglutide_df <- print(
-  secondary_table_semaglutide,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
-
-# Add overall column manually
-secondary_table_semaglutide_overall <- CreateTableOne(
-  vars = secondary_vars_semaglutide,
-  data = analysis_semaglutide_secondary,
-  factorVars = c(
-    "missing_prehba1c", "missing_posthba1c", "missing_hba1c_response", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
-    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
-  ),
-  includeNA = TRUE,
-  test = FALSE
-)
-
-secondary_table_semaglutide_overall_df <- print(
-  secondary_table_semaglutide_overall,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
-
-# Combine tables
-secondary_table_semaglutide_combined <- cbind(secondary_table_semaglutide_df, Overall = secondary_table_semaglutide_overall_df)
-
-write.csv(secondary_table_semaglutide_combined, "Outputs/05.semaglutide_secondary_outcomes.csv", row.names = TRUE)
-
-
-
-# Secondary outcomes by BMI category (pre-imputation BMI) #########################################
-
-semaglutide_bmi_categories <- analysis_semaglutide_edited %>%
-  select(pated, prebmi) %>%
-  mutate(
-    bmi_category = case_when(
-      is.na(prebmi) ~ "Missing",
-      prebmi < 30 ~ "BMI: <30 kg/m^2",
-      prebmi < 35 ~ "BMI: 30-<35 kg/m^2",
-      prebmi < 40 ~ "BMI: 35-<40 kg/m^2",
-      TRUE ~ "BMI: >=40 kg/m^2"
-    ),
-    bmi_category = factor(
-      bmi_category,
-      levels = c("BMI: <30 kg/m^2", "BMI: 30-<35 kg/m^2", "BMI: 35-<40 kg/m^2", "BMI: >=40 kg/m^2", "Missing")
+plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
+  plot_df <- df %>%
+    mutate(
+      semaglutide_type = factor(semaglutide_type, levels = semaglutide_order),
+      response_plot = if (as_percent) response * 100 else response,
+      ci_low_plot = if (as_percent) ci_low * 100 else ci_low,
+      ci_high_plot = if (as_percent) ci_high * 100 else ci_high
     )
+
+  ggplot(plot_df, aes(x = semaglutide_type, y = response_plot, fill = semaglutide_type)) +
+    geom_col(width = 0.7, color = "black", size = 0.1) +
+    geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
+    scale_fill_manual(values = semaglutide_colours, drop = FALSE) +
+    scale_x_discrete(drop = FALSE) +
+    labs(
+      x = NULL,
+      y = paste0(title, " (", y_label, ")")
+    ) +
+    theme_classic() +
+    theme(
+      axis.text.x = element_text(angle = 45, hjust = 1),
+      legend.position = "bottom",
+      legend.title = element_blank()
+    )
+}
+
+plot_hba1c <- plot_outcome(
+  hba1c_change_results,
+  title = "HbA1c response",
+  y_label = "mmol/mol"
+)
+
+plot_target <- plot_outcome(
+  target_hba1c_results,
+  title = "Target HbA1c <53 mmol/mol",
+  y_label = "%",
+  as_percent = TRUE
+)
+
+plot_weight <- plot_outcome(
+  weight_change_results,
+  title = "Weight response",
+  y_label = "kg"
+)
+
+plot_sbp <- plot_outcome(
+  sbp_change_results,
+  title = "Systolic blood pressure response",
+  y_label = "mmHg"
+)
+
+plot_discontinuation <- plot_outcome(
+  discontinuation_results,
+  title = "Discontinuation within 3 months",
+  y_label = "%",
+  as_percent = TRUE
+)
+
+plot_dka <- plot_outcome(
+  dka_results %>%
+    mutate(
+        ci_low = ifelse (response == 0, 0, ci_low),
+        ci_high = ifelse (response == 0, 0, ci_high)
+    ),
+  title = "DKA within 1 year",
+  y_label = "%",
+  as_percent = TRUE
+)
+
+left_column <- plot_hba1c / plot_target
+right_grid <- (plot_weight + plot_sbp) / (plot_discontinuation + plot_dka)
+
+combined_outcomes_plot <- (left_column | right_grid) +
+  plot_layout(guides = "collect", widths = c(1, 2)) +
+  plot_annotation(tag_levels = "A") &
+  theme(
+    legend.position = "bottom",
+    plot.tag = element_text(size = 20, face = "bold")
   )
 
-analysis_semaglutide_secondary_bmi <- analysis_semaglutide_secondary %>%
-  left_join(semaglutide_bmi_categories, by = "pated")
-
-# S.c. Semaglutide by BMI
-secondary_table_sc_bmi <- CreateTableOne(
-  vars = secondary_vars_semaglutide,
-  strata = "bmi_category",
-  data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "S.c. Semaglutide"),
-  factorVars = c(
-    "missing_prehba1c", "missing_posthba1c", "missing_hba1c_response", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
-    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
-  ),
-  includeNA = TRUE,
-  test = FALSE
+ggsave(
+  paste0(output_path, "/05.semaglutide_secondary_outcomes.pdf"),
+  combined_outcomes_plot +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 10,
+  height = 8
 )
 
-secondary_table_sc_bmi_df <- print(
-  secondary_table_sc_bmi,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
 
-# S.c. Semaglutide overall (all BMI categories)
-secondary_table_sc_overall <- CreateTableOne(
-  vars = secondary_vars_semaglutide,
-  data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "S.c. Semaglutide"),
-  factorVars = c(
-    "missing_prehba1c", "missing_posthba1c", "missing_hba1c_response", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
-    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
-  ),
-  includeNA = TRUE,
-  test = FALSE
-)
 
-secondary_table_sc_overall_df <- print(
-  secondary_table_sc_overall,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
 
-# Combine S.c. Semaglutide table with overall
-secondary_table_sc_combined <- cbind(secondary_table_sc_bmi_df, Overall = secondary_table_sc_overall_df)
 
-write.csv(secondary_table_sc_combined, "Outputs/05.sc_semaglutide_secondary_outcomes_by_bmi.csv", row.names = TRUE)
 
-# Oral Semaglutide by BMI
-secondary_table_oral_bmi <- CreateTableOne(
-  vars = secondary_vars_semaglutide,
-  strata = "bmi_category",
-  data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "Oral Semaglutide"),
-  factorVars = c(
-    "missing_prehba1c", "missing_posthba1c", "missing_hba1c_response", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
-    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
-  ),
-  includeNA = TRUE,
-  test = FALSE
-)
-
-secondary_table_oral_bmi_df <- print(
-  secondary_table_oral_bmi,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
-
-# Oral Semaglutide overall (all BMI categories)
-secondary_table_oral_overall <- CreateTableOne(
-  vars = secondary_vars_semaglutide,
-  data = analysis_semaglutide_secondary_bmi %>% filter(semaglutide_route == "Oral Semaglutide"),
-  factorVars = c(
-    "missing_prehba1c", "missing_posthba1c", "missing_hba1c_response", "missing_preweight", "missing_postweight", "missing_weight_response", "missing_presbp", "missing_postsbp", "missing_sbp_response",
-    "stopdrug_3m_3mFU", "missing_discontinuation", "dka_within_1y", "hypoglycaemia_within_1y"
-  ),
-  includeNA = TRUE,
-  test = FALSE
-)
-
-secondary_table_oral_overall_df <- print(
-  secondary_table_oral_overall,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
-
-# Combine Oral Semaglutide table with overall
-secondary_table_oral_combined <- cbind(secondary_table_oral_bmi_df, Overall = secondary_table_oral_overall_df)
-
-write.csv(secondary_table_oral_combined, "Outputs/05.oral_semaglutide_secondary_outcomes_by_bmi.csv", row.names = TRUE)
