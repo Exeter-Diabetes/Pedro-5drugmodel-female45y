@@ -14,6 +14,7 @@ library(tableone)
 # set up aurum
 cprd = CPRDData$new(cprdEnv = "diabetes-jun2024", cprdConf = "~/.aurum.yaml")
 analysis = cprd$analysis("pedro_mm")
+output_path <- "Outputs"
 
 ## functions ----
 is.integer64 <- function(x){
@@ -327,7 +328,7 @@ semaglutide_type_overall_table_df <- print(
 # Combine tables
 semaglutide_type_table_combined <- cbind(semaglutide_type_table_df, Overall = semaglutide_type_overall_table_df)
 
-write.csv(semaglutide_type_table_combined, "Outputs/04.characteristics_semaglutide_by_type.csv", row.names = TRUE)
+write.csv(semaglutide_type_table_combined, "Outputs/05.characteristics_semaglutide_by_type.csv", row.names = TRUE)
 
 
 # Analysis of HbA1c #########################################
@@ -623,9 +624,12 @@ plot_glp1_bmi_side_by_side <- obs_plot_glp1_bmi_plot %>%
     strip.text = element_text(size = 10)
   )
 
-pdf("Outputs/04.glp1_semaglutide_obs_by_bmi.pdf", width = 14, height = 4)
-print(plot_glp1_bmi_side_by_side)
-dev.off()
+ggsave(
+  paste0(output_path, "/05.glp1_semaglutide_obs_by_bmi.pdf"),
+  plot_glp1_bmi_side_by_side,
+  width = 14,
+  height = 4
+)
 
 # Plot for overall only
 plot_glp1_overall <- obs_plot_glp1_bmi_plot %>%
@@ -645,12 +649,15 @@ plot_glp1_overall <- obs_plot_glp1_bmi_plot %>%
     legend.position = "bottom",
   )
 
-pdf("Outputs/04.glp1_semaglutide_obs_overall.pdf", width = 6, height = 3)
-print(plot_glp1_overall)
-dev.off()
+ggsave(
+  paste0(output_path, "/05.glp1_semaglutide_obs_overall.pdf"),
+  plot_glp1_overall,
+  width = 6,
+  height = 3
+)
 
 # Export table to Excel
-writexl::write_xlsx(obs_plot_glp1_bmi_final, "Outputs/04.glp1_semaglutide_obs_by_bmi.xlsx")
+writexl::write_xlsx(obs_plot_glp1_bmi_final, "Outputs/05.glp1_semaglutide_obs_by_bmi.xlsx")
 
 
 
@@ -766,7 +773,7 @@ secondary_table_semaglutide_overall_df <- print(
 # Combine tables
 secondary_table_semaglutide_combined <- cbind(secondary_table_semaglutide_df, Overall = secondary_table_semaglutide_overall_df)
 
-write.csv(secondary_table_semaglutide_combined, "Outputs/04.semaglutide_secondary_outcomes.csv", row.names = TRUE)
+write.csv(secondary_table_semaglutide_combined, "Outputs/05.semaglutide_secondary_outcomes.csv", row.names = TRUE)
 
 
 
@@ -835,7 +842,7 @@ secondary_table_sc_overall_df <- print(
 # Combine S.c. Semaglutide table with overall
 secondary_table_sc_combined <- cbind(secondary_table_sc_bmi_df, Overall = secondary_table_sc_overall_df)
 
-write.csv(secondary_table_sc_combined, "Outputs/04.sc_semaglutide_secondary_outcomes_by_bmi.csv", row.names = TRUE)
+write.csv(secondary_table_sc_combined, "Outputs/05.sc_semaglutide_secondary_outcomes_by_bmi.csv", row.names = TRUE)
 
 # Oral Semaglutide by BMI
 secondary_table_oral_bmi <- CreateTableOne(
@@ -881,4 +888,4 @@ secondary_table_oral_overall_df <- print(
 # Combine Oral Semaglutide table with overall
 secondary_table_oral_combined <- cbind(secondary_table_oral_bmi_df, Overall = secondary_table_oral_overall_df)
 
-write.csv(secondary_table_oral_combined, "Outputs/04.oral_semaglutide_secondary_outcomes_by_bmi.csv", row.names = TRUE)
+write.csv(secondary_table_oral_combined, "Outputs/05.oral_semaglutide_secondary_outcomes_by_bmi.csv", row.names = TRUE)

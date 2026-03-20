@@ -14,6 +14,7 @@ library(tableone)
 # set up aurum
 cprd = CPRDData$new(cprdEnv = "diabetes-jun2024", cprdConf = "~/.aurum.yaml")
 analysis = cprd$analysis("pedro_mm")
+output_path <- "Outputs"
 
 ## functions ----
 is.integer64 <- function(x){
@@ -376,9 +377,12 @@ plot_obs_high <- create_bmi_mpr_plot_observed(bmi_mpr_drug_hba1c_observed, ">=80
 # Combine observed plots with patchwork
 plot_bmi_mpr_observed <- plot_obs_low / plot_obs_high
 
-pdf("Outputs/05.bmi_drug_obs_error_bar_by_mpr.pdf", width = 16, height = 8)
-print(plot_bmi_mpr_observed)
-dev.off()
+ggsave(
+  paste0(output_path, "/06.bmi_drug_obs_error_bar_by_mpr.pdf"),
+  plot_bmi_mpr_observed,
+  width = 16,
+  height = 8
+)
 
 
 
@@ -475,9 +479,12 @@ plot_comb_high <- create_bmi_mpr_plot_combined(bmi_mpr_drug_hba1c_combined, ">=8
 # Combine observed + predicted plots with patchwork
 plot_bmi_mpr_combined <- plot_comb_low / plot_comb_high
 
-pdf("Outputs/05.bmi_drug_obs_pred_error_bar_by_mpr.pdf", width = 16, height = 8)
-print(plot_bmi_mpr_combined)
-dev.off()
+ggsave(
+  paste0(output_path, "/06.bmi_drug_obs_pred_error_bar_by_mpr.pdf"),
+  plot_bmi_mpr_combined,
+  width = 16,
+  height = 8
+)
 
 
 
@@ -654,9 +661,12 @@ plot_calibration_mpr_high <- overall_benefit_calibration_mpr_high %>%
 # Combine plots
 plot_calibration_mpr_combined <- plot_calibration_mpr_low / plot_calibration_mpr_high
 
-pdf("Outputs/05.overall_calibration_by_mpr.pdf", width = 8, height = 10)
-print(plot_calibration_mpr_combined)
-dev.off()
+ggsave(
+  paste0(output_path, "/06.overall_calibration_by_mpr.pdf"),
+  plot_calibration_mpr_combined,
+  width = 8,
+  height = 10
+)
 
 
 ### Pairwise calibration plots ----
@@ -735,27 +745,33 @@ plot_drugpairs_mpr_high <- unified_analysis_mpr_high %>%
     title = "Pairwise calibration: MPR >=80%"
   )
 
-pdf("Outputs/05.pairwise_calibration_mpr_low.pdf", width = 12, height = 5)
-plot_drugpairs_mpr_low +
-  theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
-    panel.spacing = unit(1, "lines"),
-    strip.text = element_text(size = 13),
-    plot.title = element_text(size = 16, face = "bold")
-  )
-dev.off()
+ggsave(
+  paste0(output_path, "/06.pairwise_calibration_mpr_low.pdf"),
+  plot_drugpairs_mpr_low +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      strip.text = element_text(size = 13),
+      plot.title = element_text(size = 16, face = "bold")
+    ),
+  width = 12,
+  height = 5
+)
 
-pdf("Outputs/05.pairwise_calibration_mpr_high.pdf", width = 12, height = 5)
-plot_drugpairs_mpr_high +
-  theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
-    panel.spacing = unit(1, "lines"),
-    strip.text = element_text(size = 13),
-    plot.title = element_text(size = 16, face = "bold")
-  )
-dev.off()
+ggsave(
+  paste0(output_path, "/06.pairwise_calibration_mpr_high.pdf"),
+  plot_drugpairs_mpr_high +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      strip.text = element_text(size = 13),
+      plot.title = element_text(size = 16, face = "bold")
+    ),
+  width = 12,
+  height = 5
+)
 
 
 # MPR summary statistics #########################################
@@ -801,7 +817,7 @@ print(mpr_summary_overall)
 
 mpr_summary_combined <- bind_rows(mpr_summary_by_drug, mpr_summary_overall)
 
-write.csv(mpr_summary_combined, "Outputs/05.mpr_summary_combined.csv", row.names = FALSE)
+write.csv(mpr_summary_combined, "Outputs/06.mpr_summary_combined.csv", row.names = FALSE)
 
 
 # Coefficient for MPR on HbA1c response by drug #########################################
@@ -860,5 +876,5 @@ print(mpr_coefficient_overall)
 
 mpr_coefficients_combined <- bind_rows(mpr_coefficients_by_drug, mpr_coefficient_overall)
 
-write.csv(mpr_coefficients_combined, "Outputs/05.mpr_coefficients_combined.csv", row.names = FALSE)
+write.csv(mpr_coefficients_combined, "Outputs/06.mpr_coefficients_combined.csv", row.names = FALSE)
 
