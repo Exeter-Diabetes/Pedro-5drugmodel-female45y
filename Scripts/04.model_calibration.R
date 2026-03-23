@@ -911,7 +911,7 @@ combined_outcomes_plot <- (
   plot_layout(guides = "collect") +
   plot_annotation(tag_levels = "A") &
   theme(
-    legend.position = "bottom",
+    legend.position = "none",
     plot.tag = element_text(size = 20, face = "bold")
   )
 
