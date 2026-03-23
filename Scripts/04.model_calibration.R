@@ -348,17 +348,17 @@ plot_combined <- patchwork::wrap_plots(
     theme(plot.title = element_blank()),
     patchwork::plot_spacer(),
     ncol = 3,
-    widths = c(1, 2, 1)
+    widths = c(0.3, 2, 0.3)
   ),
   patchwork::wrap_plots(
     patchwork::plot_spacer(),
     plot_drugpairs,
     patchwork::plot_spacer(),
     ncol = 3,
-    widths = c(0.2, 1, 0.2)
+    widths = c(0.005, 1, 0.005)
   ),
   ncol = 1,
-  heights = c(1, 1)
+  heights = c(0.6, 0.4)
 ) +
   plot_annotation(tag_levels = "A") &
   theme(
@@ -373,11 +373,8 @@ ggsave(
       axis.text = element_text(size = 13),
       panel.spacing = unit(1, "lines"),
       strip.text = element_text(size = 13)
-    ) +
-    theme(
-      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
-  width = 12,
+  width = 8,
   height = 10
 )
 
@@ -853,7 +850,7 @@ concordance_colours <- c(
   "Discordant" = "#7F7F7F"
 )
 
-plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
+plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE) {
   plot_df <- df %>%
     mutate(
       concordant = factor(concordant, levels = c("Concordant", "Discordant")),
@@ -867,6 +864,7 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = concordance_colours, drop = FALSE) +
     scale_x_discrete(drop = FALSE) +
+    {if (fixed_percent_range) scale_y_continuous(limits = c(0, 100)) else NULL} +
     labs(
       x = NULL,
       y = paste0(title, " (", y_label, ")")
@@ -874,7 +872,7 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
     theme_classic() +
     theme(
       axis.text.x = element_text(angle = 45, hjust = 1),
-      legend.position = "bottom",
+      legend.position = "none",
       legend.title = element_blank()
     )
 }
@@ -889,7 +887,8 @@ plot_target <- plot_outcome(
   target_hba1c_results,
   title = "Target HbA1c <53 mmol/mol",
   y_label = "%",
-  as_percent = TRUE
+  as_percent = TRUE,
+  fixed_percent_range = TRUE
 )
 
 plot_weight <- plot_outcome(
@@ -925,6 +924,6 @@ ggsave(
       panel.spacing = unit(1, "lines"),
       plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
-  width = 6,
+  width = 8,
   height = 8
 )

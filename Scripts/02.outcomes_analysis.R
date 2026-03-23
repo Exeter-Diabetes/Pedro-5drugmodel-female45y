@@ -394,7 +394,7 @@ drug_colours_github <- c(
   "TZD" = "#D55E00"
 )
 
-plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
+plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE) {
   plot_df <- df %>%
     mutate(
       drugclass = factor(drugclass, levels = drug_order),
@@ -408,6 +408,7 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = drug_colours_github, labels = drug_names, drop = FALSE) +
     scale_x_discrete(labels = drug_names) +
+    {if (fixed_percent_range) scale_y_continuous(limits = c(0, 100)) else NULL} +
     labs(
       x = NULL,
       y = paste0(title, " (", y_label, ")")
@@ -415,7 +416,7 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
     theme_classic() +
     theme(
       axis.text.x = element_text(angle = 45, hjust = 1),
-      legend.position = "bottom",
+      legend.position = "none",
       legend.title = element_blank()
     )
 }
@@ -430,7 +431,8 @@ plot_target <- plot_outcome(
   target_hba1c_results,
   title = "Target HbA1c <53 mmol/mol",
   y_label = "%",
-  as_percent = TRUE
+  as_percent = TRUE,
+  fixed_percent_range = TRUE
 )
 
 plot_weight <- plot_outcome(
@@ -449,7 +451,8 @@ plot_discontinuation <- plot_outcome(
   discontinuation_results,
   title = "Discontinuation within 3 months",
   y_label = "%",
-  as_percent = TRUE
+  as_percent = TRUE,
+  fixed_percent_range = TRUE
 )
 
 plot_dka <- plot_outcome(
@@ -460,17 +463,19 @@ plot_dka <- plot_outcome(
     ),
   title = "DKA within 1 year",
   y_label = "%",
-  as_percent = TRUE
+  as_percent = TRUE,
+  fixed_percent_range = TRUE
 )
 
-left_column <- plot_hba1c / plot_target
-right_grid <- (plot_weight + plot_sbp) / (plot_discontinuation + plot_dka)
-
-combined_outcomes_plot <- (left_column | right_grid) +
-  plot_layout(guides = "collect", widths = c(1, 2)) +
+combined_outcomes_plot <- (
+  plot_hba1c + plot_target
+) / (
+  plot_weight + plot_sbp
+) +
+  plot_layout(guides = "collect") +
   plot_annotation(tag_levels = "A") &
   theme(
-    legend.position = "bottom",
+    legend.position = "none",
     plot.tag = element_text(size = 20, face = "bold")
   )
 
@@ -483,7 +488,7 @@ ggsave(
       panel.spacing = unit(1, "lines"),
       plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
-  width = 10,
+  width = 8,
   height = 8
 )
 
