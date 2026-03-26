@@ -660,6 +660,34 @@ target_hba1c_results <- prediction_grid_target %>%
   ) %>%
   select(concordant, response, ci_low, ci_high)
 
+## Target HbA1c <58 mmol/mol by concordance (logistic regression adjusted by baseline)
+analysis_edited_target_58 <- analysis_primaryoutcome %>%
+  cbind(rank1_optimal) %>%
+  mutate(
+    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant"),
+    target_hba1c = ifelse(posthba1cfinal < 58, 1, 0)
+  ) %>%
+  filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
+
+glm_target_hba1c_58 <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target_58, family = binomial)
+
+ref_prehba1c_target_58 <- mean(model.frame(glm_target_hba1c_58)$prehba1c, na.rm = TRUE)
+concordance_levels <- unique(analysis_edited_target_58$concordant)
+prediction_grid_target_58 <- data.frame(
+  prehba1c = ref_prehba1c_target_58,
+  concordant = factor(concordance_levels, levels = concordance_levels)
+)
+
+target_hba1c_pred_58 <- predict(glm_target_hba1c_58, newdata = prediction_grid_target_58, type = "link", se.fit = TRUE)
+
+target_hba1c_results_58 <- prediction_grid_target_58 %>%
+  mutate(
+    response = plogis(target_hba1c_pred_58$fit),
+    ci_low = plogis(target_hba1c_pred_58$fit - 1.96 * target_hba1c_pred_58$se.fit),
+    ci_high = plogis(target_hba1c_pred_58$fit + 1.96 * target_hba1c_pred_58$se.fit)
+  ) %>%
+  select(concordant, response, ci_low, ci_high)
+
 ## Weight change by concordance (lm model adjusted by baseline)
 analysis_edited_weight <- analysis_primaryoutcome %>%
   left_join(analysis_additional_outcomes, by = "pated") %>%
@@ -891,6 +919,14 @@ plot_target <- plot_outcome(
   fixed_percent_range = TRUE
 )
 
+plot_target_58 <- plot_outcome(
+  target_hba1c_results_58,
+  title = "Target HbA1c <58 mmol/mol",
+  y_label = "%",
+  as_percent = TRUE,
+  fixed_percent_range = TRUE
+)
+
 plot_weight <- plot_outcome(
   weight_change_results,
   title = "Weight response",
@@ -918,6 +954,31 @@ combined_outcomes_plot <- (
 ggsave(
   paste0(output_path, "/04.outcomes_by_concordance.pdf"),
   combined_outcomes_plot +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 8,
+  height = 8
+)
+
+combined_outcomes_plot_target58 <- (
+  plot_hba1c + plot_target_58
+) / (
+  plot_weight + plot_sbp
+) +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = "A") &
+  theme(
+    legend.position = "none",
+    plot.tag = element_text(size = 20, face = "bold")
+  )
+
+ggsave(
+  paste0(output_path, "/04.outcomes_by_concordance_target58.pdf"),
+  combined_outcomes_plot_target58 +
     theme(
       axis.title = element_text(size = 15),
       axis.text = element_text(size = 13),
