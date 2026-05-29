@@ -492,3 +492,17 @@ ggsave(
   height = 8
 )
 
+ggsave(
+  paste0(output_path, "/02.outcomes_by_drugclass.eps"),
+  combined_outcomes_plot +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 8,
+  height = 8,
+  device = cairo_ps
+)
+

@@ -15,7 +15,6 @@ library(tableone)
 # set up aurum
 cprd = CPRDData$new(cprdEnv = "diabetes-jun2024", cprdConf = "~/.aurum.yaml")
 analysis = cprd$analysis("pedro_mm")
-output_path <- "Outputs"
 
 ## functions ----
 is.integer64 <- function(x){
@@ -261,17 +260,14 @@ plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
   theme_minimal() +
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n), " matched pairs)"))
 
-ggsave(
-  paste0(output_path, "/04.post_overall_calibration.pdf"),
-  plot_calibration_rank1 +
-    theme(
-      axis.title = element_text(size = 17),
-      axis.text = element_text(size = 15),
-      plot.margin = margin(16.5, 16.5, 5.5, 5.5, unit = "pt")
-    ),
-  width = 7,
-  height = 7
-)
+pdf("Outputs/04.post_overall_calibration.pdf", width = 7, height = 7)
+plot_calibration_rank1 +
+  theme(
+    axis.title = element_text(size = 17),
+    axis.text = element_text(size = 15),
+    plot.margin = margin(16.5, 16.5, 5.5, 5.5, unit = "pt")
+  )
+dev.off()
 
 
 
@@ -324,18 +320,15 @@ plot_drugpairs <- unified_analysis_adj %>%
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)")
 
 
-ggsave(
-  paste0(output_path, "/04.drug_pair_standard.pdf"),
-  plot_drugpairs +
-    theme(
-      axis.title = element_text(size = 15),
-      axis.text = element_text(size = 13),
-      panel.spacing = unit(1, "lines"),
-      strip.text = element_text(size = 13)
-    ),
-  width = 12,
-  height = 5
-)
+pdf("Outputs/04.drug_pair_standard.pdf", width = 12, height = 5)
+plot_drugpairs +
+  theme(
+    axis.title = element_text(size = 15),
+    axis.text = element_text(size = 13),
+    panel.spacing = unit(1, "lines"),
+    strip.text = element_text(size = 13)
+  )
+dev.off()
 
 
 
@@ -348,25 +341,24 @@ plot_combined <- patchwork::wrap_plots(
     theme(plot.title = element_blank()),
     patchwork::plot_spacer(),
     ncol = 3,
-    widths = c(0.3, 2, 0.3)
+    widths = c(1, 2, 1)
   ),
   patchwork::wrap_plots(
     patchwork::plot_spacer(),
     plot_drugpairs,
     patchwork::plot_spacer(),
     ncol = 3,
-    widths = c(0.005, 1, 0.005)
+    widths = c(0.2, 1, 0.2)
   ),
   ncol = 1,
-  heights = c(0.6, 0.4)
+  heights = c(1, 1)
 ) +
   plot_annotation(tag_levels = "A") &
   theme(
     plot.tag = element_text(size = 20, face = "bold")
   )
 
-ggsave(
-  paste0(output_path, "/04.combined_calibration.pdf"),
+ggsave("Outputs/04.combined_calibration.pdf",
   plot_combined +
     theme(
       axis.title = element_text(size = 15),
@@ -377,6 +369,19 @@ ggsave(
   width = 8,
   height = 10
 )
+
+cairo_ps("Outputs/04.combined_calibration.eps", width = 12, height = 10)
+plot_combined +
+  theme(
+    axis.title = element_text(size = 15),
+    axis.text = element_text(size = 13),
+    panel.spacing = unit(1, "lines"),
+    strip.text = element_text(size = 13)
+  ) +
+  theme(
+    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+  )
+dev.off()
 
 
 
@@ -460,17 +465,14 @@ plot_tol3_optimal <- tolerance3_optimal %>%
   unlist() %>%
   cateval::optimal_drug_comparison_plot(groups = groups)
 
-ggsave(
-  paste0(output_path, "/04.drug_combinations.pdf"),
-  plot_tol3_optimal &
-    theme(
-      plot.title = element_text(size = 18),
-      plot.subtitle = element_text(size = 14),
-      axis.text.x = element_text(size = 10)
-    ),
-  width = 14,
-  height = 6
-)
+pdf("Outputs/04.drug_combinations.pdf", width = 14, height = 6)
+plot_tol3_optimal &
+  theme(
+    plot.title = element_text(size = 18),
+    plot.subtitle = element_text(size = 14),
+    axis.text.x = element_text(size = 10)
+  )
+dev.off()
 
 
 ### Rank 1 optimal therapy ----
@@ -501,7 +503,7 @@ plot_best_drug_github <- patchwork::wrap_plots(
       yaxis = "Overall"
     ) %>%
     ggplot(aes(x = yaxis, y = percent, fill = pred.rank1_drug_name)) +
-    geom_col(width = 0.7, colour = "black") +
+    geom_col(width = 0.7) +
     coord_flip() +
     scale_fill_manual(
       values = drug_colours_github, 
@@ -523,84 +525,13 @@ plot_best_drug_github <- patchwork::wrap_plots(
   )
 
 
-ggsave(
-  paste0(output_path, "/04.optimal_therapy_rank1.pdf"),
-  plot_best_drug_github &
-    theme(
-      axis.text.y = element_text(size = 18),
-      legend.text = element_text(size = 10)
-    ),
-  width = 10,
-  height = 3.5
-)
-
-
-### Table: rank 1 drug counts and percentages overall and by BMI subgroup ----
-
-bmi_levels <- c("BMI: <30 kg\u2215m\u00b2", "BMI: 30-<35 kg\u2215m\u00b2", "BMI: 35-<40 kg\u2215m\u00b2", "BMI: >=40 kg\u2215m\u00b2")
-
-rank1_table_data <- analysis_primaryoutcome %>%
-  select(prebmi) %>%
-  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
-  mutate(
-    bmi_category = case_when(
-      is.na(prebmi)  ~ "Missing",
-      prebmi < 30    ~ "BMI: <30 kg\u2215m\u00b2",
-      prebmi < 35    ~ "BMI: 30-<35 kg\u2215m\u00b2",
-      prebmi < 40    ~ "BMI: 35-<40 kg\u2215m\u00b2",
-      TRUE           ~ "BMI: >=40 kg\u2215m\u00b2"
-    ),
-    bmi_category = factor(bmi_category, levels = c(bmi_levels, "Missing")),
-    pred.rank1_drug_name = factor(pred.rank1_drug_name, levels = c("DPP4", "GLP1", "SGLT2", "SU", "TZD"))
-  )
-
-make_rank1_strata <- function(data, strata_label) {
-  data %>%
-    count(pred.rank1_drug_name, .drop = FALSE) %>%
-    mutate(
-      percent = n / sum(n) * 100,
-      value = paste0(n, " (", round(percent, 1), "%)"),
-      strata = strata_label
-    ) %>%
-    select(strata, pred.rank1_drug_name, value)
-}
-
-rank1_overall <- make_rank1_strata(rank1_table_data, "Overall")
-
-rank1_by_bmi <- map_dfr(
-  levels(rank1_table_data$bmi_category),
-  ~ make_rank1_strata(filter(rank1_table_data, bmi_category == .x), .x)
-)
-
-rank1_drug_table <- bind_rows(rank1_overall, rank1_by_bmi) %>%
-  pivot_wider(names_from = pred.rank1_drug_name, values_from = value)
-
-write.csv(rank1_drug_table, paste0(output_path, "/04.rank1_drug_by_bmi.csv"), row.names = FALSE)
-
-
-## plot combining overall rank 1 optimal therapy and drug combinations
-
-plot_rank1_and_combinations <- patchwork::wrap_plots(
-  plot_best_drug_github +
-    theme(axis.text.y = element_blank()),
-  patchwork::wrap_elements(full = plot_tol3_optimal & theme(
-    plot.title = element_text(margin = margin(l = 20, unit = "pt")),
-    plot.subtitle = element_text(margin = margin(l = 20, unit = "pt"))
-  )),
-  ncol = 1,
-  heights = c(2, 6)
-) +
-  plot_annotation(tag_levels = "A") &
+pdf("Outputs/04.optimal_therapy_rank1.pdf", width = 10, height = 3.5)
+plot_best_drug_github &
   theme(
-    plot.tag = element_text(size = 20, face = "bold")
+    axis.text.y = element_text(size = 18),
+    legend.text = element_text(size = 10)
   )
-
-ggsave(
-  paste0(output_path, "/04.rank1_and_combinations.pdf"),
-  plot_rank1_and_combinations,
-  width = 14,
-  height = 8
-)
+dev.off()
 
 
 ## Outcomes ----
@@ -657,34 +588,6 @@ target_hba1c_results <- prediction_grid_target %>%
     response = plogis(target_hba1c_pred$fit),
     ci_low = plogis(target_hba1c_pred$fit - 1.96 * target_hba1c_pred$se.fit),
     ci_high = plogis(target_hba1c_pred$fit + 1.96 * target_hba1c_pred$se.fit)
-  ) %>%
-  select(concordant, response, ci_low, ci_high)
-
-## Target HbA1c <58 mmol/mol by concordance (logistic regression adjusted by baseline)
-analysis_edited_target_58 <- analysis_primaryoutcome %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant"),
-    target_hba1c = ifelse(posthba1cfinal < 58, 1, 0)
-  ) %>%
-  filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
-
-glm_target_hba1c_58 <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target_58, family = binomial)
-
-ref_prehba1c_target_58 <- mean(model.frame(glm_target_hba1c_58)$prehba1c, na.rm = TRUE)
-concordance_levels <- unique(analysis_edited_target_58$concordant)
-prediction_grid_target_58 <- data.frame(
-  prehba1c = ref_prehba1c_target_58,
-  concordant = factor(concordance_levels, levels = concordance_levels)
-)
-
-target_hba1c_pred_58 <- predict(glm_target_hba1c_58, newdata = prediction_grid_target_58, type = "link", se.fit = TRUE)
-
-target_hba1c_results_58 <- prediction_grid_target_58 %>%
-  mutate(
-    response = plogis(target_hba1c_pred_58$fit),
-    ci_low = plogis(target_hba1c_pred_58$fit - 1.96 * target_hba1c_pred_58$se.fit),
-    ci_high = plogis(target_hba1c_pred_58$fit + 1.96 * target_hba1c_pred_58$se.fit)
   ) %>%
   select(concordant, response, ci_low, ci_high)
 
@@ -837,22 +740,16 @@ n_dka <- analysis_edited_dka %>%
 build_outcome_section <- function(outcome_name, results_df, n_df) {
   results_df %>%
     left_join(n_df, by = "concordant") %>%
-    mutate(
-      event_n = events,
-      mean_value = response
-    ) %>%
-    select(concordant, n, event_n, mean_value, ci_low, ci_high) %>%
+    mutate(mean_value = ifelse(!is.na(events), events, response)) %>%
+    select(concordant, n, mean_value, ci_low, ci_high) %>%
     pivot_longer(
-      cols = c(n, event_n, mean_value, ci_low, ci_high),
+      cols = c(n, mean_value, ci_low, ci_high),
       names_to = "statistic",
       values_to = "value"
     ) %>%
-    group_by(statistic) %>%
-    filter(!(statistic == "event_n" & all(is.na(value)))) %>%
-    ungroup() %>%
     mutate(
-      statistic = factor(statistic, levels = c("n", "event_n", "mean_value", "ci_low", "ci_high"),
-                         labels = c("N", "Events", "Mean", "CI low", "CI high")),
+      statistic = factor(statistic, levels = c("n", "mean_value", "ci_low", "ci_high"),
+                         labels = c("N", "Mean", "CI low", "CI high")),
       outcome = outcome_name
     ) %>%
     select(outcome, statistic, concordant, value) %>%
@@ -878,7 +775,7 @@ concordance_colours <- c(
   "Discordant" = "#7F7F7F"
 )
 
-plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE) {
+plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
   plot_df <- df %>%
     mutate(
       concordant = factor(concordant, levels = c("Concordant", "Discordant")),
@@ -892,7 +789,6 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_r
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = concordance_colours, drop = FALSE) +
     scale_x_discrete(drop = FALSE) +
-    {if (fixed_percent_range) scale_y_continuous(limits = c(0, 100)) else NULL} +
     labs(
       x = NULL,
       y = paste0(title, " (", y_label, ")")
@@ -900,7 +796,7 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_r
     theme_classic() +
     theme(
       axis.text.x = element_text(angle = 45, hjust = 1),
-      legend.position = "none",
+      legend.position = "bottom",
       legend.title = element_blank()
     )
 }
@@ -915,16 +811,7 @@ plot_target <- plot_outcome(
   target_hba1c_results,
   title = "Target HbA1c <53 mmol/mol",
   y_label = "%",
-  as_percent = TRUE,
-  fixed_percent_range = TRUE
-)
-
-plot_target_58 <- plot_outcome(
-  target_hba1c_results_58,
-  title = "Target HbA1c <58 mmol/mol",
-  y_label = "%",
-  as_percent = TRUE,
-  fixed_percent_range = TRUE
+  as_percent = TRUE
 )
 
 plot_weight <- plot_outcome(
@@ -947,44 +834,26 @@ combined_outcomes_plot <- (
   plot_layout(guides = "collect") +
   plot_annotation(tag_levels = "A") &
   theme(
-    legend.position = "none",
+    legend.position = "bottom",
     plot.tag = element_text(size = 20, face = "bold")
   )
 
-ggsave(
-  paste0(output_path, "/04.outcomes_by_concordance.pdf"),
-  combined_outcomes_plot +
-    theme(
-      axis.title = element_text(size = 15),
-      axis.text = element_text(size = 13),
-      panel.spacing = unit(1, "lines"),
-      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
-    ),
-  width = 8,
-  height = 8
-)
-
-combined_outcomes_plot_target58 <- (
-  plot_hba1c + plot_target_58
-) / (
-  plot_weight + plot_sbp
-) +
-  plot_layout(guides = "collect") +
-  plot_annotation(tag_levels = "A") &
+pdf("Outputs/04.outcomes_by_concordance.pdf", width = 6, height = 8)
+combined_outcomes_plot +
   theme(
-    legend.position = "none",
-    plot.tag = element_text(size = 20, face = "bold")
+    axis.title = element_text(size = 15),
+    axis.text = element_text(size = 13),
+    panel.spacing = unit(1, "lines"),
+    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
   )
+dev.off()
 
-ggsave(
-  paste0(output_path, "/04.outcomes_by_concordance_target58.pdf"),
-  combined_outcomes_plot_target58 +
-    theme(
-      axis.title = element_text(size = 15),
-      axis.text = element_text(size = 13),
-      panel.spacing = unit(1, "lines"),
-      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
-    ),
-  width = 8,
-  height = 8
-)
+cairo_ps("Outputs/04.outcomes_by_concordance.eps", width = 6, height = 8)
+combined_outcomes_plot +
+  theme(
+    axis.title = element_text(size = 15),
+    axis.text = element_text(size = 13),
+    panel.spacing = unit(1, "lines"),
+    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+  )
+dev.off()
