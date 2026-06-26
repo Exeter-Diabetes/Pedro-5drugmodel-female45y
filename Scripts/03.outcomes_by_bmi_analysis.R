@@ -108,7 +108,7 @@ analysis_additional_outcomes <- analysis_female45y_raw %>%
 
 # BMI categories ########################################
 
-bmi_levels <- c("BMI: <30 kg/m\u00b2", "BMI: 30-<35 kg/m\u00b2", "BMI: 35-<40 kg/m\u00b2", "BMI: >=40 kg/m\u00b2")
+bmi_levels <- c("BMI: <30 kg/m\u00b2", "BMI: 30-<35 kg/m\u00b2", "BMI: 35-<40 kg/m\u00b2", "BMI: >=40 kg/m\u00b2", "Missing")
 
 add_bmi_category <- function(data) {
   data %>%
@@ -120,7 +120,7 @@ add_bmi_category <- function(data) {
         prebmi < 40    ~ "BMI: 35-<40 kg/m\u00b2",
         TRUE           ~ "BMI: >=40 kg/m\u00b2"
       ),
-      bmi_category = factor(bmi_category, levels = c(bmi_levels, "Missing"))
+      bmi_category = factor(bmi_category, levels = bmi_levels)
     )
 }
 
@@ -169,6 +169,13 @@ for (bmi_cat in bmi_levels) {
 
   hba1c_change_results <- bind_rows(hba1c_change_results, hba1c_change_results_bmi)
 }
+
+hba1c_change_results_pct <- hba1c_change_results %>%
+  mutate(
+    response = response / 10.929,
+    ci_low = ci_low / 10.929,
+    ci_high = ci_high / 10.929
+  )
 
 ## Target HbA1c < 7% by drug class (logistic regression adjusted by baseline)
 analysis_edited_target <- analysis_edited %>%
@@ -398,7 +405,8 @@ build_outcome_section_bmi <- function(outcome_name, results_df, n_df) {
 }
 
 outcomes_bmi_table <- bind_rows(
-  build_outcome_section_bmi("HbA1c change",              hba1c_change_results,    n_hba1c),
+  build_outcome_section_bmi("HbA1c change (mmol/mol)", hba1c_change_results, n_hba1c),
+  build_outcome_section_bmi("HbA1c change (%)", hba1c_change_results_pct, n_hba1c),
   build_outcome_section_bmi("Target HbA1c <53 mmol/mol", target_hba1c_results,    n_target_hba1c),
   build_outcome_section_bmi("Weight change",             weight_change_results,   n_weight),
   build_outcome_section_bmi("SBP change",                sbp_change_results,      n_sbp),
@@ -428,7 +436,18 @@ drug_colours_github <- c(
   "TZD"   = "#D55E00"
 )
 
-plot_outcome_bmi <- function(df, title, y_label, as_percent = FALSE) {
+# Render axis labels with "HbA1c" shown as HbA with a subscript "1c"
+make_axis_label <- function(text) {
+  if (grepl("HbA1c", text, fixed = TRUE)) {
+    before <- sub("HbA1c.*", "", text)
+    after <- sub(".*HbA1c", "", text)
+    bquote(.(before) * "HbA"["1c"] * .(after))
+  } else {
+    text
+  }
+}
+
+plot_outcome_bmi <- function(df, title, y_label, as_percent = FALSE, sec_percent = FALSE) {
   plot_df <- df %>%
     mutate(
       drugclass     = factor(drugclass,    levels = drug_order),
@@ -438,24 +457,34 @@ plot_outcome_bmi <- function(df, title, y_label, as_percent = FALSE) {
       ci_high_plot  = if (as_percent) ci_high  * 100 else ci_high
     )
 
+  y_scale <- if (sec_percent) {
+    # add a second axis in % alongside the mmol/mol axis (change: mmol/mol / 10.929)
+    scale_y_continuous(
+      sec.axis = sec_axis(~ . / 10.929, name = make_axis_label("HbA1c response (%)"))
+    )
+  } else {
+    NULL
+  }
+
   ggplot(plot_df, aes(x = drugclass, y = response_plot, fill = drugclass)) +
     geom_col(width = 0.7, color = "black", size = 0.1) +
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = drug_colours_github, labels = drug_names, drop = FALSE) +
     scale_x_discrete(limits = drug_order, labels = drug_names, drop = FALSE) +
+    y_scale +
     facet_wrap(~bmi_category, nrow = 1) +
-    labs(x = NULL, y = paste0(title, " (", y_label, ")")) +
+    labs(x = NULL, y = make_axis_label(paste0(title, " (", y_label, ")"))) +
     theme_classic() +
     theme(
       axis.text.x      = element_text(angle = 45, hjust = 1),
       legend.position  = "bottom",
       legend.title     = element_blank(),
       strip.background = element_blank(),
-      strip.text       = element_text(face = "bold")
+      strip.text       = element_text(face = "bold", size = 15)
     )
 }
 
-plot_hba1c_bmi  <- plot_outcome_bmi(hba1c_change_results, "HbA1c response", "mmol/mol")
+plot_hba1c_bmi  <- plot_outcome_bmi(hba1c_change_results, "HbA1c response", "mmol/mol", sec_percent = TRUE)
 plot_target_bmi <- plot_outcome_bmi(target_hba1c_results, "Target HbA1c <53 mmol/mol", "%", as_percent = TRUE)
 plot_weight_bmi <- plot_outcome_bmi(weight_change_results, "Weight response", "kg")
 plot_sbp_bmi    <- plot_outcome_bmi(sbp_change_results, "Systolic blood pressure response", "mmHg")
@@ -467,21 +496,26 @@ combined_bmi_outcomes_plot <- plot_hba1c_bmi / plot_target_bmi / plot_weight_bmi
   plot_annotation(tag_levels = "A") &
   theme(
     legend.position = "bottom",
-    plot.tag = element_text(size = 20, face = "bold")
+    # nudge tags left, away from the axis titles (decrease x to move further left)
+    plot.tag = element_text(size = 20, face = "bold", hjust = 0, vjust = 1),
+    plot.tag.position = c(-0.02, 1.05)
   )
   
 ggsave(
-  paste0(output_path, "/03.outcomes_by_drugclass_by_bmi.pdf"),
-  combined_bmi_outcomes_plot +
+  paste0(output_path, "/03.sfigure_3.pdf"),
+  combined_bmi_outcomes_plot &
     theme(
       axis.title    = element_text(size = 13),
       axis.text     = element_text(size = 11),
+      legend.text   = element_text(size = 15),
+      legend.key.size = unit(1.2, "lines"),
       panel.spacing = unit(0.5, "lines"),
       plot.margin   = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
   width = 14,
   height = 20
 )
+
 
 
 
