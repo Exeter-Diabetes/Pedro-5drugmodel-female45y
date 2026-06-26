@@ -122,7 +122,7 @@ data_for_imputation <- analysis_edited[, vars_to_impute]
 missing_indicator <- is.na(data_for_imputation)
 
 # Perform multiple imputation (m=20 imputed datasets)
-mice_m = 3; mice_maxit = 3
+mice_m = 20; mice_maxit = 20
 imputed_data <- mice(data_for_imputation, m = mice_m, method = 'pmm', maxit = mice_maxit, seed = 500, printFlag = TRUE)
 
 # Extract all imputed datasets and calculate mean of imputed values
@@ -219,7 +219,7 @@ overall_benefit_calibration_rank1_estimate_value <- cateval::compute_overall_ben
   match.exact = c("hba1c_group")
 )
 #       mean     coef coef_low coef_high n_groups    n
-# 1 6.099022 6.491826 5.626699  7.356954        1 2240
+# 1 5.981237 6.321047  5.46703  7.175064        1 2322
 
 
 
@@ -239,6 +239,17 @@ unified_analysis_adj <- cateval::unified_validation(
 
 ##############################################################################
 # Plots from model outputs
+
+# Render axis labels with "HbA1c" shown as HbA with a subscript "1c"
+make_axis_label <- function(text) {
+  if (grepl("HbA1c", text, fixed = TRUE)) {
+    before <- sub("HbA1c.*", "", text)
+    after <- sub(".*HbA1c", "", text)
+    bquote(.(before) * "HbA"["1c"] * .(after))
+  } else {
+    text
+  }
+}
 
 ## Overall calibration ----
 
@@ -338,20 +349,29 @@ plot_combined <- patchwork::wrap_plots(
     patchwork::plot_spacer(),
     plot_calibration_rank1 +
     theme_classic() +
-    theme(plot.title = element_blank()),
+    theme(plot.title = element_blank(), axis.text = element_text(size = 16), axis.title = element_text(size = 16)) +
+    labs(
+      x = make_axis_label("Predicted HbA1c benefit (mmol/mol)"),
+      y = make_axis_label("Observed HbA1c benefit (mmol/mol)")
+    ),
     patchwork::plot_spacer(),
     ncol = 3,
-    widths = c(1, 2, 1)
+    widths = c(0.5, 3, 0.5)
   ),
   patchwork::wrap_plots(
     patchwork::plot_spacer(),
-    plot_drugpairs,
+    plot_drugpairs +
+    theme(axis.title = element_text(size = 16)) +
+    labs(
+      x = make_axis_label("Predicted HbA1c benefit (mmol/mol)"),
+      y = make_axis_label("Observed HbA1c benefit (mmol/mol)")
+    ),
     patchwork::plot_spacer(),
     ncol = 3,
-    widths = c(0.2, 1, 0.2)
+    widths = c(0.05, 1, 0.05)
   ),
   ncol = 1,
-  heights = c(1, 1)
+  heights = c(2.1, 2.6)
 ) +
   plot_annotation(tag_levels = "A") &
   theme(
@@ -366,22 +386,22 @@ ggsave("Outputs/04.combined_calibration.pdf",
       panel.spacing = unit(1, "lines"),
       strip.text = element_text(size = 13)
     ),
-  width = 8,
+  width = 9,
   height = 10
 )
 
-cairo_ps("Outputs/04.combined_calibration.eps", width = 12, height = 10)
-plot_combined +
-  theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
-    panel.spacing = unit(1, "lines"),
-    strip.text = element_text(size = 13)
-  ) +
-  theme(
-    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
-  )
-dev.off()
+
+ggsave("Outputs/04.figure_2.pdf",
+  plot_combined +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      strip.text = element_text(size = 13)
+    ),
+  width = 9,
+  height = 10
+)
 
 
 
@@ -403,10 +423,10 @@ rank1_optimal %>%
   count(pred.rank1_drug_name) %>%
   print()
 #   pred.rank1_drug_name    n
-# 1                 GLP1 5110
-# 2                SGLT2 6670
-# 3                   SU  272
-# 4                  TZD  950
+# 1                 GLP1 5311
+# 2                SGLT2 6996
+# 3                   SU  277
+# 4                  TZD  971
 
 analysis_primaryoutcome %>%
   select(drugclass) %>%
@@ -417,7 +437,7 @@ analysis_primaryoutcome %>%
   select(concordant) %>%
   table()
 # Concordant Discordant 
-      # 2240      10762
+#       2322      11233
 
 analysis_primaryoutcome %>%
   select(drugclass) %>%
@@ -428,8 +448,8 @@ analysis_primaryoutcome %>%
   select(concordant) %>%
   table() %>%
   prop.table()
-# Concordant Discordant
-#  0.1722812  0.8277188
+# Concordant Discordant 
+#  0.1713021  0.8286979
 
 tolerance3_optimal <- analysis_primaryoutcome %>%
   cateval::get_best_drugs(
@@ -465,7 +485,20 @@ plot_tol3_optimal <- tolerance3_optimal %>%
   unlist() %>%
   cateval::optimal_drug_comparison_plot(groups = groups)
 
+# render HbA1c with a subscript "1c" in the right-hand subplot title
+plot_tol3_optimal[[2]] <- plot_tol3_optimal[[2]] +
+  labs(title = expression("Predicted HbA"["1c"] * "-optimal drug classes"))
+
 pdf("Outputs/04.drug_combinations.pdf", width = 14, height = 6)
+plot_tol3_optimal &
+  theme(
+    plot.title = element_text(size = 18),
+    plot.subtitle = element_text(size = 14),
+    axis.text.x = element_text(size = 10)
+  )
+dev.off()
+
+pdf("Outputs/04.figure_4.pdf", width = 14, height = 6)
 plot_tol3_optimal &
   theme(
     plot.title = element_text(size = 18),
@@ -562,6 +595,15 @@ hba1c_change_results <- prediction_grid_hba1c %>%
     ci_high = hba1c_change_pred[, "upr"] - ref_prehba1c
   ) %>%
   select(concordant, response, ci_low, ci_high)
+
+## HbA1c change (%) by concordance
+hba1c_change_percent_results <- hba1c_change_results %>%
+  mutate(
+    response = response / 10.929,
+    ci_low   = ci_low / 10.929,
+    ci_high  = ci_high / 10.929
+  )
+
 
 ## Target HbA1c < 7% by concordance (logistic regression adjusted by baseline)
 analysis_edited_target <- analysis_primaryoutcome %>%
@@ -705,6 +747,8 @@ n_hba1c <- model.frame(lm_hba1c_change) %>%
   count(concordant, name = "n") %>%
   mutate(events = NA_real_)
 
+n_hba1c_percent <- n_hba1c
+
 n_target_hba1c <- analysis_edited_target %>%
   group_by(concordant) %>%
   summarise(
@@ -757,7 +801,8 @@ build_outcome_section <- function(outcome_name, results_df, n_df) {
 }
 
 outcomes_table <- bind_rows(
-  build_outcome_section("HbA1c change", hba1c_change_results, n_hba1c),
+  build_outcome_section("HbA1c change (mmol/mol)", hba1c_change_results, n_hba1c),
+  build_outcome_section("HbA1c change (%)", hba1c_change_percent_results, n_hba1c_percent),
   build_outcome_section("Target HbA1c <53 mmol/mol", target_hba1c_results, n_target_hba1c),
   build_outcome_section("Weight change", weight_change_results, n_weight),
   build_outcome_section("SBP change", sbp_change_results, n_sbp),
@@ -775,7 +820,7 @@ concordance_colours <- c(
   "Discordant" = "#7F7F7F"
 )
 
-plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
+plot_outcome <- function(df, title, y_label, as_percent = FALSE, sec_percent = FALSE) {
   plot_df <- df %>%
     mutate(
       concordant = factor(concordant, levels = c("Concordant", "Discordant")),
@@ -784,14 +829,24 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
       ci_high_plot = if (as_percent) ci_high * 100 else ci_high
     )
 
+  y_scale <- if (sec_percent) {
+    # add a second axis in % alongside the mmol/mol axis (change: mmol/mol / 10.929)
+    scale_y_continuous(
+      sec.axis = sec_axis(~ . / 10.929, name = make_axis_label("HbA1c response (%)"))
+    )
+  } else {
+    NULL
+  }
+
   ggplot(plot_df, aes(x = concordant, y = response_plot, fill = concordant)) +
     geom_col(width = 0.7, color = "black", size = 0.1) +
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = concordance_colours, drop = FALSE) +
     scale_x_discrete(drop = FALSE) +
+    y_scale +
     labs(
       x = NULL,
-      y = paste0(title, " (", y_label, ")")
+      y = make_axis_label(paste0(title, " (", y_label, ")"))
     ) +
     theme_classic() +
     theme(
@@ -804,7 +859,8 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE) {
 plot_hba1c <- plot_outcome(
   hba1c_change_results,
   title = "HbA1c response",
-  y_label = "mmol/mol"
+  y_label = "mmol/mol",
+  sec_percent = TRUE
 )
 
 plot_target <- plot_outcome(
@@ -835,24 +891,97 @@ combined_outcomes_plot <- (
   plot_annotation(tag_levels = "A") &
   theme(
     legend.position = "bottom",
-    plot.tag = element_text(size = 20, face = "bold")
+    # nudge tags left, away from the axis titles (decrease x to move further left)
+    plot.tag = element_text(size = 20, face = "bold", hjust = 0, vjust = 1),
+    plot.tag.position = c(-0.12, 1.1)
   )
 
 pdf("Outputs/04.outcomes_by_concordance.pdf", width = 6, height = 8)
-combined_outcomes_plot +
+combined_outcomes_plot &
   theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 11),
+    legend.text = element_text(size = 15),
+    legend.key.size = unit(1.2, "lines"),
     panel.spacing = unit(1, "lines"),
     plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
   )
 dev.off()
 
-cairo_ps("Outputs/04.outcomes_by_concordance.eps", width = 6, height = 8)
-combined_outcomes_plot +
+
+pdf("Outputs/04.figure_3.pdf", width = 6, height = 8)
+combined_outcomes_plot &
   theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 11),
+    legend.text = element_text(size = 15),
+    legend.key.size = unit(1.2, "lines"),
+    panel.spacing = unit(1, "lines"),
+    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+  )
+dev.off()
+
+
+# Outcomes by concordance - target HbA1c <64 mmol/mol (8%) #########################################
+# Same figure as 04.outcomes_by_concordance.pdf, but the target panel uses an 8% (<64 mmol/mol)
+# threshold instead of 7% (<53 mmol/mol). The HbA1c response / weight / SBP panels are unchanged.
+
+## Target HbA1c < 8% (<64 mmol/mol) by concordance (logistic regression adjusted by baseline)
+analysis_edited_target_8 <- analysis_primaryoutcome %>%
+  cbind(rank1_optimal) %>%
+  mutate(
+    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant"),
+    target_hba1c = ifelse(posthba1cfinal < 64, 1, 0)
+  ) %>%
+  filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
+
+glm_target_hba1c_8 <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target_8, family = binomial)
+
+ref_prehba1c_target_8 <- mean(model.frame(glm_target_hba1c_8)$prehba1c, na.rm = TRUE)
+concordance_levels_8 <- unique(analysis_edited_target_8$concordant)
+prediction_grid_target_8 <- data.frame(
+  prehba1c = ref_prehba1c_target_8,
+  concordant = factor(concordance_levels_8, levels = concordance_levels_8)
+)
+
+target_hba1c_pred_8 <- predict(glm_target_hba1c_8, newdata = prediction_grid_target_8, type = "link", se.fit = TRUE)
+
+target_hba1c_results_8 <- prediction_grid_target_8 %>%
+  mutate(
+    response = plogis(target_hba1c_pred_8$fit),
+    ci_low = plogis(target_hba1c_pred_8$fit - 1.96 * target_hba1c_pred_8$se.fit),
+    ci_high = plogis(target_hba1c_pred_8$fit + 1.96 * target_hba1c_pred_8$se.fit)
+  ) %>%
+  select(concordant, response, ci_low, ci_high)
+
+plot_target_8 <- plot_outcome(
+  target_hba1c_results_8,
+  title = "Target HbA1c <64 mmol/mol",
+  y_label = "%",
+  as_percent = TRUE
+)
+
+combined_outcomes_plot_8 <- (
+  plot_hba1c + plot_target_8
+) / (
+  plot_weight + plot_sbp
+) +
+  plot_layout(guides = "collect") +
+  plot_annotation(tag_levels = "A") &
+  theme(
+    legend.position = "bottom",
+    # nudge tags left, away from the axis titles (decrease x to move further left)
+    plot.tag = element_text(size = 20, face = "bold", hjust = 0, vjust = 1),
+    plot.tag.position = c(-0.12, 1.1)
+  )
+
+pdf("Outputs/04.outcomes_by_concordance_target8.pdf", width = 6, height = 8)
+combined_outcomes_plot_8 &
+  theme(
+    axis.title = element_text(size = 11),
+    axis.text = element_text(size = 11),
+    legend.text = element_text(size = 15),
+    legend.key.size = unit(1.2, "lines"),
     panel.spacing = unit(1, "lines"),
     plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
   )
