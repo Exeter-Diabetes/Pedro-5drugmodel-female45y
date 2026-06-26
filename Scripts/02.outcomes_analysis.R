@@ -107,10 +107,13 @@ analysis_additional_outcomes <- analysis_female45y_raw %>%
 
 
 # Characteristics table by drug class (pre-imputation) #########################################
-
 analysis_edited_drugclass <- analysis_edited %>%
   mutate(
     observed_response = posthba1cfinal - prehba1c,
+    prehba1c_pct = (prehba1c / 10.929) + 2.15,
+    posthba1cfinal_pct = (posthba1cfinal / 10.929) + 2.15,
+    observed_response_pct = observed_response / 10.929,
+
     # Missing data indicators for key variables
     missing_agetx = as.numeric(is.na(agetx)),
     missing_t2dmduration = as.numeric(is.na(t2dmduration)),
@@ -122,22 +125,27 @@ analysis_edited_drugclass <- analysis_edited %>%
     missing_prealt = as.numeric(is.na(prealt)),
     missing_posthba1cfinal = as.numeric(is.na(posthba1cfinal))
   )
-
+  
 ## Table of characteristics stratified by drug class
 drugclass_vars <- c(
-  "agetx", "missing_agetx", 
-  "t2dmduration", "missing_t2dmduration", 
-  "ethnicity", "imd5", "smoke", 
+  
+  "agetx", "missing_agetx",
+  "t2dmduration", "missing_t2dmduration",
+  "ethnicity", "imd5", "smoke",
+  "drugline", "ncurrtx",
+
   "prebmi", "missing_prebmi",
-  "prehba1c", "missing_prehba1c", 
-  "preegfr", "missing_preegfr", 
-  "pretotalcholesterol", "missing_pretotalcholesterol", 
-  "prehdl", "missing_prehdl", 
-  "prealt", "missing_prealt", 
-  "drugline", "ncurrtx", 
-  "hba1cmonth", 
-  "posthba1cfinal", "missing_posthba1cfinal",
-  "observed_response"
+
+  "prehba1c", "prehba1c_pct", "missing_prehba1c",
+
+  "preegfr", "missing_preegfr",
+  "pretotalcholesterol", "missing_pretotalcholesterol",
+  "prehdl", "missing_prehdl",
+  "prealt", "missing_prealt",
+
+  "posthba1cfinal", "posthba1cfinal_pct", "missing_posthba1cfinal",
+  "observed_response", "observed_response_pct",
+  "hba1cmonth"
 )
 
 drugclass_table <- CreateTableOne(
@@ -187,6 +195,13 @@ hba1c_change_results <- prediction_grid_hba1c %>%
     ci_high = hba1c_change_pred[, "upr"] - ref_prehba1c
   ) %>%
   select(drugclass, response, ci_low, ci_high)
+
+hba1c_change_results_pct <- hba1c_change_results %>%
+  mutate(
+    response = response / 10.929,
+    ci_low = ci_low / 10.929,
+    ci_high = ci_high / 10.929
+  )
 
 ## Target HbA1c < 7% by drug class (logistic regression adjusted by baseline)
 analysis_edited_target <- analysis_edited_hba1c %>%
@@ -364,7 +379,8 @@ build_outcome_section <- function(outcome_name, results_df, n_df) {
 }
 
 outcomes_table <- bind_rows(
-  build_outcome_section("HbA1c change", hba1c_change_results, n_hba1c),
+  build_outcome_section("HbA1c change (mmol/mol)", hba1c_change_results, n_hba1c),
+  build_outcome_section("HbA1c change (%)", hba1c_change_results_pct, n_hba1c),
   build_outcome_section("Target HbA1c <53 mmol/mol", target_hba1c_results, n_target_hba1c),
   build_outcome_section("Weight change", weight_change_results, n_weight),
   build_outcome_section("SBP change", sbp_change_results, n_sbp),
@@ -394,7 +410,18 @@ drug_colours_github <- c(
   "TZD" = "#D55E00"
 )
 
-plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE) {
+# Render axis labels with "HbA1c" shown as HbA with a subscript "1c"
+make_axis_label <- function(text) {
+  if (grepl("HbA1c", text, fixed = TRUE)) {
+    before <- sub("HbA1c.*", "", text)
+    after <- sub(".*HbA1c", "", text)
+    bquote(.(before) * "HbA"["1c"] * .(after))
+  } else {
+    text
+  }
+}
+
+plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE, sec_percent = FALSE) {
   plot_df <- df %>%
     mutate(
       drugclass = factor(drugclass, levels = drug_order),
@@ -403,15 +430,28 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_r
       ci_high_plot = if (as_percent) ci_high * 100 else ci_high
     )
 
+  y_axis_label <- make_axis_label(paste0(title, " (", y_label, ")"))
+
+  y_scale <- if (fixed_percent_range) {
+    scale_y_continuous(limits = c(0, 100))
+  } else if (sec_percent) {
+    # add a second axis in % alongside the mmol/mol axis (change: mmol/mol / 10.929)
+    scale_y_continuous(
+      sec.axis = sec_axis(~ . / 10.929, name = make_axis_label("HbA1c response (%)"))
+    )
+  } else {
+    NULL
+  }
+
   ggplot(plot_df, aes(x = drugclass, y = response_plot, fill = drugclass)) +
     geom_col(width = 0.7, color = "black", size = 0.1) +
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = drug_colours_github, labels = drug_names, drop = FALSE) +
     scale_x_discrete(labels = drug_names) +
-    {if (fixed_percent_range) scale_y_continuous(limits = c(0, 100)) else NULL} +
+    y_scale +
     labs(
       x = NULL,
-      y = paste0(title, " (", y_label, ")")
+      y = y_axis_label
     ) +
     theme_classic() +
     theme(
@@ -424,7 +464,8 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_r
 plot_hba1c <- plot_outcome(
   hba1c_change_results,
   title = "HbA1c response",
-  y_label = "mmol/mol"
+  y_label = "mmol/mol",
+  sec_percent = TRUE
 )
 
 plot_target <- plot_outcome(
@@ -476,15 +517,17 @@ combined_outcomes_plot <- (
   plot_annotation(tag_levels = "A") &
   theme(
     legend.position = "none",
-    plot.tag = element_text(size = 20, face = "bold")
+    # nudge tags left, away from the axis titles (decrease x to move further left)
+    plot.tag = element_text(size = 20, face = "bold", hjust = 0, vjust = 1),
+    plot.tag.position = c(-0.09, 1.05)
   )
 
 ggsave(
   paste0(output_path, "/02.outcomes_by_drugclass.pdf"),
-  combined_outcomes_plot +
+  combined_outcomes_plot &
     theme(
-      axis.title = element_text(size = 15),
-      axis.text = element_text(size = 13),
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
       panel.spacing = unit(1, "lines"),
       plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
@@ -492,17 +535,16 @@ ggsave(
   height = 8
 )
 
+
 ggsave(
-  paste0(output_path, "/02.outcomes_by_drugclass.eps"),
-  combined_outcomes_plot +
+  paste0(output_path, "/02.figure_1.pdf"),
+  combined_outcomes_plot &
     theme(
-      axis.title = element_text(size = 15),
-      axis.text = element_text(size = 13),
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
       panel.spacing = unit(1, "lines"),
       plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
   width = 8,
-  height = 8,
-  device = cairo_ps
+  height = 8
 )
-
