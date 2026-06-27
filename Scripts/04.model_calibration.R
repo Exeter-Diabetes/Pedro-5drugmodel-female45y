@@ -451,6 +451,37 @@ analysis_primaryoutcome %>%
 # Concordant Discordant 
 #  0.1713021  0.8286979
 
+## Rank 1 optimal drug by BMI category ----
+
+bmi_levels <- c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")
+
+rank1_drug_by_bmi <- analysis_primaryoutcome %>%
+  select(pated) %>%
+  cbind(rank1_optimal %>% select(pred.rank1_drug_name)) %>%
+  # use the original (pre-imputation) prebmi so the Missing category is meaningful
+  left_join(analysis_edited %>% select(pated, prebmi), by = "pated") %>%
+  mutate(
+    bmi_category = case_when(
+      is.na(prebmi) ~ "Missing",
+      prebmi < 30   ~ "BMI: <30 kg/m²",
+      prebmi < 35   ~ "BMI: 30-<35 kg/m²",
+      prebmi < 40   ~ "BMI: 35-<40 kg/m²",
+      TRUE          ~ "BMI: >=40 kg/m²"
+    )
+  )
+
+rank1_drug_by_bmi_table <- bind_rows(
+  rank1_drug_by_bmi %>% mutate(bmi_category = "Overall"),
+  rank1_drug_by_bmi
+) %>%
+  mutate(bmi_category = factor(bmi_category, levels = c("Overall", bmi_levels))) %>%
+  count(bmi_category, pred.rank1_drug_name, name = "n") %>%
+  pivot_wider(names_from = pred.rank1_drug_name, values_from = n, values_fill = 0) %>%
+  arrange(bmi_category)
+
+write.csv(rank1_drug_by_bmi_table, "Outputs/04.rank1_drug_by_bmi.csv", row.names = FALSE)
+
+
 tolerance3_optimal <- analysis_primaryoutcome %>%
   cateval::get_best_drugs(
     tolerance = 3,
@@ -784,16 +815,22 @@ n_dka <- analysis_edited_dka %>%
 build_outcome_section <- function(outcome_name, results_df, n_df) {
   results_df %>%
     left_join(n_df, by = "concordant") %>%
-    mutate(mean_value = ifelse(!is.na(events), events, response)) %>%
-    select(concordant, n, mean_value, ci_low, ci_high) %>%
+    mutate(
+      event_n = events,
+      mean_value = response
+    ) %>%
+    select(concordant, n, event_n, mean_value, ci_low, ci_high) %>%
     pivot_longer(
-      cols = c(n, mean_value, ci_low, ci_high),
+      cols = c(n, event_n, mean_value, ci_low, ci_high),
       names_to = "statistic",
       values_to = "value"
     ) %>%
+    group_by(statistic) %>%
+    filter(!(statistic == "event_n" & all(is.na(value)))) %>%
+    ungroup() %>%
     mutate(
-      statistic = factor(statistic, levels = c("n", "mean_value", "ci_low", "ci_high"),
-                         labels = c("N", "Mean", "CI low", "CI high")),
+      statistic = factor(statistic, levels = c("n", "event_n", "mean_value", "ci_low", "ci_high"),
+                         labels = c("N", "Events", "Mean", "CI low", "CI high")),
       outcome = outcome_name
     ) %>%
     select(outcome, statistic, concordant, value) %>%
