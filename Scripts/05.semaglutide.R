@@ -108,7 +108,7 @@ data_for_imputation <- analysis_edited[, vars_to_impute]
 missing_indicator <- is.na(data_for_imputation)
 
 # Perform multiple imputation (m=20 imputed datasets)
-mice_m = 3; mice_maxit = 3
+mice_m = 20; mice_maxit = 20
 imputed_data <- mice(data_for_imputation, m = mice_m, method = 'pmm', maxit = mice_maxit, seed = 500, printFlag = TRUE)
 
 # Extract all imputed datasets and calculate mean of imputed values
@@ -239,8 +239,8 @@ data_for_imputation_combined <- analysis_combined[, vars_to_impute_combined]
 # Identify which values are missing in the dataset to be imputed
 missing_indicator_combined <- is.na(data_for_imputation_combined)
 
-# Perform multiple imputation (m=3 imputed datasets)
-mice_m_combined = 3; mice_maxit_combined = 3
+# Perform multiple imputation (m=20 imputed datasets)
+mice_m_combined = 20; mice_maxit_combined = 20
 imputed_data_combined <- mice(data_for_imputation_combined, m = mice_m_combined, method = 'pmm', 
                               maxit = mice_maxit_combined, seed = 500, printFlag = TRUE)
 
@@ -279,36 +279,62 @@ analysis_semaglutide_imputed <- analysis_combined_imputed %>%
 # Table of characteristics for semaglutide type #########################################
 
 analysis_semaglutide_characteristics <- analysis_semaglutide_edited %>%
-  filter(!is.na(posthba1cfinal)) %>%
   mutate(patid = sub("\\..*$", "", pated)) %>%
-  filter(!(patid == "6678375721618" & drug_substance == "Low-dose semaglutide" & prealt == 16)) %>%
   select(-patid) %>%
   mutate(
     semaglutide_type = ifelse(str_detect(tolower(drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide"),
     semaglutide_type = factor(semaglutide_type, levels = c("S.c. Semaglutide", "Oral Semaglutide")),
+    
     observed_response = posthba1cfinal - prehba1c,
-    # Missing data indicators for key variables
+    prehba1c_pct = (prehba1c / 10.929) + 2.15,
+    posthba1cfinal_pct = (posthba1cfinal / 10.929) + 2.15,
+    observed_response_pct = observed_response / 10.929,
+
+    # Missing indicators (same structure as drugclass table)
     missing_agetx = as.numeric(is.na(agetx)),
     missing_t2dmduration = as.numeric(is.na(t2dmduration)),
     missing_prehba1c = as.numeric(is.na(prehba1c)),
+    missing_prebmi = as.numeric(is.na(prebmi)),
     missing_preegfr = as.numeric(is.na(preegfr)),
     missing_pretotalcholesterol = as.numeric(is.na(pretotalcholesterol)),
     missing_prehdl = as.numeric(is.na(prehdl)),
-    missing_prealt = as.numeric(is.na(prealt))
+    missing_prealt = as.numeric(is.na(prealt)),
+    missing_posthba1cfinal = as.numeric(is.na(posthba1cfinal))
+
   )
 
 ## Clinical variables for characteristics table
 clinical_vars_semaglutide <- c(
-  "agetx", "missing_agetx", "t2dmduration", "missing_t2dmduration", "ethnicity", "imd5", "smoke", 
-  "prebmi", "prehba1c", "missing_prehba1c", "preegfr", "missing_preegfr", "pretotalcholesterol", "missing_pretotalcholesterol", 
-  "prehdl", "missing_prehdl", "prealt", "missing_prealt", "drugline", "ncurrtx", "hba1cmonth", "posthba1cfinal", "observed_response"
+  "agetx", "missing_agetx",
+  "t2dmduration", "missing_t2dmduration",
+  "ethnicity", "imd5", "smoke",
+  "drugline", "ncurrtx",
+
+  "prebmi", "missing_prebmi",
+
+  "prehba1c", "prehba1c_pct", "missing_prehba1c",
+
+  "preegfr", "missing_preegfr",
+  "pretotalcholesterol", "missing_pretotalcholesterol",
+  "prehdl", "missing_prehdl",
+  "prealt", "missing_prealt",
+
+  "posthba1cfinal", "posthba1cfinal_pct", "missing_posthba1cfinal",
+  "observed_response", "observed_response_pct",
+  "hba1cmonth"
+
 )
 
 semaglutide_type_table <- CreateTableOne(
   vars = clinical_vars_semaglutide,
   strata = "semaglutide_type",
   data = analysis_semaglutide_characteristics,
-  factorVars = c("ethnicity", "imd5", "smoke", "drugline", "ncurrtx", "missing_agetx", "missing_t2dmduration", "missing_prehba1c", "missing_preegfr", "missing_pretotalcholesterol", "missing_prehdl", "missing_prealt"),
+  factorVars = c(
+    "ethnicity", "imd5", "smoke", "drugline", "ncurrtx",
+    "missing_agetx", "missing_t2dmduration", "missing_prehba1c",
+    "missing_prebmi", "missing_preegfr", "missing_pretotalcholesterol",
+    "missing_prehdl", "missing_prealt", "missing_posthba1cfinal"
+  ),
   includeNA = TRUE,
   test = FALSE
 )
@@ -326,21 +352,19 @@ semaglutide_type_table_df <- print(
 semaglutide_type_overall_table <- CreateTableOne(
   vars = clinical_vars_semaglutide,
   data = analysis_semaglutide_characteristics,
-  factorVars = c("ethnicity", "imd5", "smoke", "drugline", "ncurrtx", "missing_agetx", "missing_t2dmduration", "missing_prehba1c", "missing_preegfr", "missing_pretotalcholesterol", "missing_prehdl", "missing_prealt"),
+  factorVars = c(
+    "ethnicity", "imd5", "smoke", "drugline", "ncurrtx",
+    "missing_agetx", "missing_t2dmduration", "missing_prehba1c",
+    "missing_prebmi", "missing_preegfr", "missing_pretotalcholesterol",
+    "missing_prehdl", "missing_prealt", "missing_posthba1cfinal"
+  ),
   includeNA = TRUE,
   test = FALSE
 )
 
-semaglutide_type_overall_table_df <- print(
-  semaglutide_type_overall_table,
-  showAllLevels = TRUE,
-  quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE
-)
-
 # Combine tables
-semaglutide_type_table_combined <- cbind(semaglutide_type_table_df, Overall = semaglutide_type_overall_table_df)
+semaglutide_type_table_combined <- cbind(semaglutide_type_table_df)
+
 
 write.csv(semaglutide_type_table_combined, "Outputs/05.characteristics_semaglutide_by_type.csv", row.names = TRUE)
 
@@ -422,10 +446,10 @@ pred_table_semaglutide <- pred_data_semaglutide %>%
   select(-se)
 
 print(pred_table_semaglutide)
-#   drug_substance       prehba1c drugline ncurrtx pred_hba1c ci_lower ci_upper
-#   <chr>                   <dbl> <fct>    <fct>        <dbl>    <dbl>    <dbl>
-# 1 Low-dose semaglutide     73.3 2        1             55.1     53.7     56.4
-# 2 Oral semaglutide         73.3 2        1             64.4     62.0     66.8
+#   drug_substance       prehba1c pred_hba1c ci_lower ci_upper
+#   <chr>                   <dbl>      <dbl>    <dbl>    <dbl>
+# 1 Low-dose semaglutide     73.4       55.1     53.7     56.4
+# 2 Oral semaglutide         73.4       64.7     62.3     67.1
 
 ####
 #### Low-dose semaglutide
@@ -459,6 +483,11 @@ analysis_glp1_semaglutide %>%
 ## Model comparing all GLP-1RA (pre HbA1c adjusted)
 model_glp1 <- lm(posthba1cfinal ~ drug_class_new + prehba1c, data = analysis_glp1_semaglutide)
 
+coef(model_glp1)[2]; confint(model_glp1)[2, ]
+# drug_class_newS.c. Semaglutide 
+#                      -9.956259 
+#      2.5 %     97.5 % 
+# -11.694647  -8.217872 
 
 ##################################
 
@@ -485,6 +514,16 @@ hba1c_change_results <- prediction_grid_hba1c %>%
     ci_high = hba1c_change_pred[, "upr"] - ref_prehba1c
   ) %>%
   select(semaglutide_type, response, ci_low, ci_high)
+
+
+hba1c_change_percent_results <- hba1c_change_results %>%
+  mutate(
+    response = response / 10.929,
+    ci_low   = ci_low / 10.929,
+    ci_high  = ci_high / 10.929
+  ) %>%
+  select(semaglutide_type, response, ci_low, ci_high)
+
 
 
 ## Target HbA1c < 7% by drug type (logistic regression adjusted by baseline)
@@ -620,6 +659,8 @@ n_hba1c <- model.frame(lm_hba1c_change) %>%
   count(semaglutide_type, name = "n") %>%
   mutate(events = NA_real_)
 
+n_hba1c_percent <- n_hba1c
+
 n_target_hba1c <- analysis_edited_target %>%
   group_by(semaglutide_type) %>%
   summarise(
@@ -681,6 +722,7 @@ build_outcome_section <- function(outcome_name, results_df, n_df) {
 
 outcomes_table <- bind_rows(
   build_outcome_section("HbA1c change", hba1c_change_results, n_hba1c),
+  build_outcome_section("HbA1c change (%)", hba1c_change_percent_results, n_hba1c_percent),
   build_outcome_section("Target HbA1c <53 mmol/mol", target_hba1c_results, n_target_hba1c),
   build_outcome_section("Weight change", weight_change_results, n_weight),
   build_outcome_section("SBP change", sbp_change_results, n_sbp),
@@ -701,7 +743,18 @@ semaglutide_colours <- c(
   "Oral Semaglutide" = "#FC8D62"
 )
 
-plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE) {
+# Render axis labels with "HbA1c" shown as HbA with a subscript "1c"
+make_axis_label <- function(text) {
+  if (grepl("HbA1c", text, fixed = TRUE)) {
+    before <- sub("HbA1c.*", "", text)
+    after <- sub(".*HbA1c", "", text)
+    bquote(.(before) * "HbA"["1c"] * .(after))
+  } else {
+    text
+  }
+}
+
+plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_range = FALSE, sec_percent = FALSE) {
   plot_df <- df %>%
     mutate(
       semaglutide_type = factor(semaglutide_type, levels = semaglutide_order),
@@ -710,15 +763,28 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_r
       ci_high_plot = if (as_percent) ci_high * 100 else ci_high
     )
 
+  y_axis_label <- make_axis_label(paste0(title, " (", y_label, ")"))
+
+  y_scale <- if (fixed_percent_range) {
+    scale_y_continuous(limits = c(0, 100))
+  } else if (sec_percent) {
+    # add a second axis in % alongside the mmol/mol axis (change: mmol/mol / 10.929)
+    scale_y_continuous(
+      sec.axis = sec_axis(~ . / 10.929, name = make_axis_label("HbA1c response (%)"))
+    )
+  } else {
+    NULL
+  }
+
   ggplot(plot_df, aes(x = semaglutide_type, y = response_plot, fill = semaglutide_type)) +
     geom_col(width = 0.7, color = "black", size = 0.1) +
     geom_errorbar(aes(ymin = ci_low_plot, ymax = ci_high_plot), width = 0.3, linewidth = 0.7) +
     scale_fill_manual(values = semaglutide_colours, drop = FALSE) +
     scale_x_discrete(drop = FALSE) +
-    {if (fixed_percent_range) scale_y_continuous(limits = c(0, 100)) else NULL} +
+    y_scale +
     labs(
       x = NULL,
-      y = paste0(title, " (", y_label, ")")
+      y = y_axis_label
     ) +
     theme_classic() +
     theme(
@@ -731,7 +797,8 @@ plot_outcome <- function(df, title, y_label, as_percent = FALSE, fixed_percent_r
 plot_hba1c <- plot_outcome(
   hba1c_change_results,
   title = "HbA1c response",
-  y_label = "mmol/mol"
+  y_label = "mmol/mol",
+  sec_percent = TRUE
 )
 
 plot_target <- plot_outcome(
@@ -783,15 +850,31 @@ combined_outcomes_plot <- (
   plot_annotation(tag_levels = "A") &
   theme(
     legend.position = "none",
-    plot.tag = element_text(size = 20, face = "bold")
+    # nudge tags left, away from the axis titles (decrease x to move further left)
+    plot.tag = element_text(size = 20, face = "bold", hjust = 0, vjust = 1),
+    plot.tag.position = c(-0.10, 1.05)
   )
 
 ggsave(
   paste0(output_path, "/05.semaglutide_secondary_outcomes.pdf"),
-  combined_outcomes_plot +
+  combined_outcomes_plot &
     theme(
-      axis.title = element_text(size = 15),
-      axis.text = element_text(size = 13),
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 8,
+  height = 8
+)
+
+
+ggsave(
+  paste0(output_path, "/05.sfigure_4.pdf"),
+  combined_outcomes_plot &
+    theme(
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
       panel.spacing = unit(1, "lines"),
       plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
     ),
