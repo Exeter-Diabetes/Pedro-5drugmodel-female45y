@@ -1,5 +1,28 @@
-
-# Adherence (MPR) analysis
+# ============================================================================
+# 06. Adherence (medication possession ratio, MPR) analysis
+#
+# Tests whether adherence explains the gap between model-predicted and observed
+# HbA1c response (particularly for GLP-1RA).
+#
+# Requires: fivedrugmodel_5knot_share_20230823.Rdata (pre-fitted model)
+#
+# Overall flow:
+#   1. Load the main cohort, impute predictors, and predict each drug class's
+#      HbA1c response from the model.
+#   2. Join the medication possession ratio (MPR) data and categorise adherence
+#      (<80% vs >=80%).
+#   3. Compare observed vs predicted response across BMI subgroups and adherence
+#      categories.
+#   4. Re-assess model calibration (overall and pairwise) stratified by
+#      adherence.
+#   5. Summarise MPR and estimate the effect of adherence on HbA1c response by
+#      drug class.
+#
+# Produces:
+#   - Observed vs predicted response figures by BMI subgroup and adherence
+#   - Model calibration figures stratified by adherence
+#   - MPR summary statistics and adherence-effect estimates (tables)
+# ============================================================================
 
 # load libraries
 library(tidyverse)

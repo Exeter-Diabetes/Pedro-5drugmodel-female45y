@@ -1,4 +1,20 @@
-# Model calibration
+# ============================================================================
+# 03. Treatment outcomes by BMI subgroup
+#
+# Checks whether the drug-class outcome differences vary by baseline BMI.
+#
+# Overall flow:
+#   1. Load the main cohort and assign BMI subgroups
+#      (<30, 30-<35, 35-<40, >=40 kg/m2, and a Missing group).
+#   2. Within each BMI subgroup, re-estimate the drug-class outcomes from
+#      script 02 (baseline-adjusted HbA1c, target attainment, weight, SBP,
+#      discontinuation).
+#   3. Combine the subgroup estimates and plot them faceted by BMI subgroup.
+#
+# Produces:
+#   - Table of outcome estimates by BMI subgroup x drug class
+#   - Faceted figure of outcomes across BMI subgroups
+# ============================================================================
 
 # load libraries
 library(tidyverse)

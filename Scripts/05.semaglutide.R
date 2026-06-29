@@ -1,3 +1,27 @@
+# ============================================================================
+# 05. Semaglutide sub-analysis
+#
+# Semaglutide was not part of the original five-drug model, so it is analysed
+# separately here: subcutaneous vs oral semaglutide (with older GLP-1RAs for
+# context).
+#
+# Requires: fivedrugmodel_5knot_share_20230823.Rdata (pre-fitted model)
+#
+# Overall flow:
+#   1. Load the main and semaglutide cohorts and combine them for the
+#      missing-data imputation.
+#   2. Restrict to subcutaneous and oral semaglutide initiations.
+#   3. Build a baseline characteristics table by semaglutide type.
+#   4. Compare semaglutide type (vs each other and vs older GLP-1RA) on
+#      baseline-adjusted HbA1c response, then estimate the secondary outcomes
+#      (target HbA1c, weight, SBP, discontinuation, DKA).
+#   5. Plot the secondary outcomes.
+#
+# Produces:
+#   - Baseline characteristics by semaglutide type
+#   - HbA1c response comparison (subcutaneous vs oral vs older GLP-1RA)
+#   - Table and figure of secondary outcomes by semaglutide type
+# ============================================================================
 
 # load libraries
 library(tidyverse)

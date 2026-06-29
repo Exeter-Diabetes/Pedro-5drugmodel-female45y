@@ -1,4 +1,25 @@
-# Model calibration
+# ============================================================================
+# 02. Overall treatment outcomes by drug class
+#
+# Describes the cohort and compares observed 12-month outcomes across the five
+# drug classes.
+#
+# Overall flow:
+#   1. Load the main cohort and derive analysis variables (baseline and outcome
+#      HbA1c, follow-up time, covariates).
+#   2. Build a baseline characteristics table stratified by drug class.
+#   3. Estimate each outcome by drug class:
+#        - HbA1c change and target attainment (<53 mmol/mol), adjusted for
+#          baseline HbA1c (linear / logistic regression);
+#        - weight and systolic blood pressure change (baseline-adjusted);
+#        - 3-month discontinuation and 1-year DKA (observed event rates).
+#   4. Plot the outcomes as a multi-panel figure.
+#
+# Produces:
+#   - Baseline characteristics table by drug class
+#   - Table of outcome estimates by drug class
+#   - Multi-panel figure of outcomes by drug class
+# ============================================================================
 
 # load libraries
 library(tidyverse)

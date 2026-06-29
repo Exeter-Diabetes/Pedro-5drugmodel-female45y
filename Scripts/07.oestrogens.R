@@ -1,4 +1,23 @@
-# Oestrogen effect on treatment response
+# ============================================================================
+# 07. Oestrogen exposure and treatment response
+#
+# Explores whether recent pre-treatment oestrogen exposure is associated with
+# treatment response.
+#
+# Requires: fivedrugmodel_5knot_share_20230823.Rdata (pre-fitted model)
+#
+# Overall flow:
+#   1. Load the main cohort, impute predictors, and derive recent pre-treatment
+#      oestrogen exposure and the 1-year weight change.
+#   2. Fit baseline-adjusted linear models for HbA1c response and weight
+#      response, overall.
+#   3. Repeat the models within each drug class.
+#   4. Print the effect estimates with 95% confidence intervals.
+#
+# Produces:
+#   - Effect of oestrogen exposure on HbA1c response (overall and by drug class)
+#   - Effect of oestrogen exposure on weight response (overall and by drug class)
+# ============================================================================
 
 # load libraries
 library(tidyverse)

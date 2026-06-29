@@ -1,3 +1,18 @@
+# ============================================================================
+# 08. Second-line prescribing trends over time
+#
+# Describes how second-line drug-class prescribing has changed over calendar
+# time.
+#
+# Overall flow:
+#   1. Load the cohort and restrict to second-line initiations.
+#   2. Compute each drug class's share of initiations within calendar-time
+#      intervals (e.g. annual).
+#   3. Plot the trend over time.
+#
+# Produces:
+#   - Figure of each drug class's share of second-line initiations over time
+# ============================================================================
 
 # Initial set-up ###########################################
 

@@ -1,4 +1,31 @@
-# Model calibration
+# ============================================================================
+# 04. Five-drug model validation and clinical utility
+#
+# Core analysis: applies the pre-fitted five-drug model to this cohort and tests
+# whether following its recommendation improves outcomes.
+#
+# Requires: fivedrugmodel_5knot_share_20230823.Rdata (pre-fitted model)
+#
+# Overall flow:
+#   1. Load the main cohort and multiply impute missing predictors (mean across
+#      imputations).
+#   2. Predict each individual's 12-month HbA1c for every drug class from the
+#      model.
+#   3. Identify each individual's model-recommended (optimal) drug and flag
+#      whether the drug they received was concordant or discordant with it.
+#   4. Assess model calibration: overall benefit (1:1 matched concordant vs
+#      discordant) and all pairwise drug-class comparisons.
+#   5. Summarise the distribution of recommended drugs (overall and by BMI) and
+#      near-optimal drug combinations.
+#   6. Compare outcomes between concordant and discordant initiations, including
+#      the odds of reaching target HbA1c.
+#
+# Produces:
+#   - Overall and pairwise calibration figures
+#   - Distribution of the model-recommended (optimal) therapy (overall and by BMI)
+#   - Concordant vs discordant outcome estimates (tables and figures), including
+#     the odds ratio for reaching target HbA1c
+# ============================================================================
 
 # load libraries
 library(tidyverse)

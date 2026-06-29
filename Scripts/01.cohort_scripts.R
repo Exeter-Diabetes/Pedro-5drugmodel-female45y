@@ -1,3 +1,27 @@
+# ============================================================================
+# 01. Cohort construction
+#
+# Defines the two study populations used throughout the analysis. Run FIRST:
+# scripts 02-08 read the cohorts created here.
+#
+# Overall flow:
+#   1. Load the first-instance treatment dataset.
+#   2. Keep women initiating one of the five second-line drug classes (DPP4i,
+#      GLP-1RA, SGLT2i, SU, TZD), aged 18-<45, from 2004 onward.
+#   3. Exclude specific drug substances (non-gliclazide SUs, rosiglitazone/
+#      troglitazone, and the older/semaglutide GLP-1RA forms handled separately).
+#   4. Apply eligibility exclusions: insulin co-treatment, first-line use,
+#      end-stage kidney disease, simultaneous multiple starts, a recent prior
+#      therapy, and missing or out-of-range baseline HbA1c (53-110 mmol/mol).
+#   5. Save the final main cohort.
+#   6. Repeat steps 1-5 for a separate semaglutide cohort (subcutaneous + oral).
+#   * Counts are printed after each step for the inclusion/exclusion flow diagram.
+#
+# Produces:
+#   - Main analysis cohort (second-line initiations in women aged <45)
+#   - Separate semaglutide cohort
+#   - Inclusion/exclusion counts for the study flow diagram
+# ============================================================================
 
 # Initial set-up ###########################################
 
