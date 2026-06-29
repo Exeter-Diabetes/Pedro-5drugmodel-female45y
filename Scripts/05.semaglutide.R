@@ -484,10 +484,13 @@ analysis_glp1_semaglutide %>%
 model_glp1 <- lm(posthba1cfinal ~ drug_class_new + prehba1c, data = analysis_glp1_semaglutide)
 
 coef(model_glp1)[2]; confint(model_glp1)[2, ]
-# drug_class_newS.c. Semaglutide 
-#                      -9.956259 
-#      2.5 %     97.5 % 
-# -11.694647  -8.217872 
+# drug_class_newS.c. Semaglutide
+#                      -9.956259
+#      2.5 %     97.5 %
+# -11.694647  -8.217872
+
+## Same model, Oral Semaglutide vs Other GLP-1RA (oral is already a level in model_glp1)
+coef(model_glp1)["drug_class_newOral Semaglutide"]; confint(model_glp1)["drug_class_newOral Semaglutide", ]
 
 ##################################
 
