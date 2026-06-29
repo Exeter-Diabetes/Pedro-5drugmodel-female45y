@@ -1,4 +1,6 @@
 
+# Adherence (MPR) analysis
+
 # load libraries
 library(tidyverse)
 library(aurum)
@@ -108,7 +110,7 @@ data_for_imputation <- analysis_edited[, vars_to_impute]
 missing_indicator <- is.na(data_for_imputation)
 
 # Perform multiple imputation (m=20 imputed datasets)
-mice_m = 3; mice_maxit = 3
+mice_m = 20; mice_maxit = 20
 imputed_data <- mice(data_for_imputation, m = mice_m, method = 'pmm', maxit = mice_maxit, seed = 500, printFlag = TRUE)
 
 # Extract all imputed datasets and calculate mean of imputed values
@@ -189,23 +191,38 @@ MPR_data <- analysis_female45y_raw %>%
   select(-patid, -dstartdate, -drug_class)
 
 
+# BMI categories ########################################
+# kept in line with 03.outcomes_by_bmi_analysis.R
+
+bmi_levels <- c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")
+
+# BMI subgroups as plotted here: drug subgroups + an "Overall" column
+bmi_plot_levels <- c(bmi_levels, "Overall")
+
+add_bmi_category <- function(data) {
+  data %>%
+    mutate(
+      bmi_category = case_when(
+        is.na(prebmi)  ~ "Missing",
+        prebmi < 30    ~ "BMI: <30 kg/m²",
+        prebmi < 35    ~ "BMI: 30-<35 kg/m²",
+        prebmi < 40    ~ "BMI: 35-<40 kg/m²",
+        TRUE           ~ "BMI: >=40 kg/m²"
+      ),
+      bmi_category = factor(bmi_category, levels = bmi_levels)
+    )
+}
+
+
 dataset_with_MPR <- analysis_primaryoutcome %>%
   left_join(MPR_data, by = c("pated", "drug_substance")) %>%
   select(
-    pated, drugclass, drug_substance, prehba1c, posthba1cfinal, prebmi, 
+    pated, drugclass, drug_substance, prehba1c, posthba1cfinal, prebmi,
     pred.SGLT2, pred.DPP4, pred.GLP1, pred.TZD, pred.SU,
     MPR_raw_resphba1c, MPR_adj_resphba1c, MPR_strict_resphba1c, MPR_min1_resphba1c
   ) %>%
+  add_bmi_category() %>%
   mutate(
-    bmi_category = case_when(
-      is.na(prebmi) ~ "Missing",
-      prebmi < 30 ~ "BMI: <30 kg/m²",
-      prebmi >= 30 & prebmi < 35 ~ "BMI: 30-<35 kg/m²",
-      prebmi >= 35 & prebmi < 40 ~ "BMI: 35-<40 kg/m²",
-      TRUE ~ "BMI: >=40 kg/m²"
-    ),
-    bmi_category = factor(bmi_category, 
-                         levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Missing")),
     MPR_raw_cat = case_when(
       MPR_raw_resphba1c >= 20 & MPR_raw_resphba1c < 80 ~ "<80%",
       MPR_raw_resphba1c >= 80 & MPR_raw_resphba1c <= 120 ~ ">=80%",
@@ -278,6 +295,17 @@ drug_colours_github <- c(
   "TZD" = "#D55E00"
 )
 
+# Render axis labels with "HbA1c" shown as HbA with a subscript "1c"
+make_axis_label <- function(text) {
+  if (grepl("HbA1c", text, fixed = TRUE)) {
+    before <- sub("HbA1c.*", "", text)
+    after <- sub(".*HbA1c", "", text)
+    bquote(.(before) * "HbA"["1c"] * .(after))
+  } else {
+    text
+  }
+}
+
 # ---- HbA1c response by BMI subgroup and MPR category (with overall) ----
 
 # Specify which MPR variable to use (easily changeable)
@@ -297,7 +325,7 @@ dataset_with_MPR_bmi_all <- dataset_with_MPR_bmi_all %>%
 
 # Summarise observed response by BMI, drug, and MPR
 bmi_mpr_drug_hba1c_observed <- dataset_with_MPR_bmi_all %>%
-  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
+  filter(!is.na(bmi_category)) %>%
   filter(!is.na(!!sym(mpr_var))) %>%
   group_by(bmi_category, drugclass, !!sym(mpr_var)) %>%
   summarise(
@@ -323,14 +351,14 @@ bmi_mpr_drug_hba1c_observed <- bmi_mpr_drug_hba1c_observed %>%
   left_join(bmi_mpr_totals, by = c("bmi_category", "mpr_category")) %>%
   mutate(
     facet_label_bmi = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
-    facet_label_bmi = factor(facet_label_bmi, levels = unique(facet_label_bmi[order(match(bmi_category, c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Overall")))])),
+    facet_label_bmi = factor(facet_label_bmi, levels = unique(facet_label_bmi[order(match(bmi_category, bmi_plot_levels))])),
     mpr_category = factor(mpr_category, levels = c("<80%", ">=80%")),
     type = "Observed"
   )
 
 # Ensure proper BMI category order for observed data
 bmi_mpr_drug_hba1c_observed <- bmi_mpr_drug_hba1c_observed %>%
-  mutate(bmi_category = factor(bmi_category, levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Overall")))
+  mutate(bmi_category = factor(bmi_category, levels = bmi_plot_levels))
 
 # Calculate y-axis limits for observed only
 y_min_obs <- min(bmi_mpr_drug_hba1c_observed$ci_low, na.rm = TRUE)
@@ -353,8 +381,8 @@ create_bmi_mpr_plot_observed <- function(data, mpr_cat, include_legend = FALSE, 
     facet_wrap(~ facet_label_bmi, nrow = 1) +
     labs(
       x = NULL,
-      y = "HbA1c response (mmol/mol)",
-      title = if(include_title) paste("HbA1c response (Observed) by BMI subgroup and", sub("_cat_simple|_cat", "", mpr_var)) else NULL,
+      y = make_axis_label("HbA1c response (mmol/mol)"),
+      title = if(include_title) make_axis_label(paste("HbA1c response (Observed) by BMI subgroup and", sub("_cat_simple|_cat", "", mpr_var))) else NULL,
       subtitle = paste("MPR:", mpr_cat)
     ) +
     theme_minimal() +
@@ -387,104 +415,104 @@ ggsave(
 
 
 
-# ---- Observed and Predicted Response ----
+# # ---- Observed and Predicted Response ----
 
-# Calculate predicted response by BMI, drug, and MPR
-bmi_mpr_drug_hba1c_predicted <- dataset_with_MPR_bmi_all %>%
-  filter(!is.na(bmi_category), bmi_category != "Missing") %>%
-  filter(!is.na(!!sym(mpr_var))) %>%
-  pivot_longer(
-    cols = starts_with("pred."),
-    names_to = "drug",
-    values_to = "predicted_hba1c",
-    names_prefix = "pred."
-  ) %>%
-  filter(drug != "drugclass") %>%  # Exclude pred.drugclass
-  mutate(
-    predicted_response = predicted_hba1c - prehba1c
-  ) %>%
-  group_by(bmi_category, drug, !!sym(mpr_var)) %>%
-  summarise(
-    n = n(),
-    response = mean(predicted_response, na.rm = TRUE),
-    se = sd(predicted_response, na.rm = TRUE) / sqrt(sum(!is.na(predicted_response))),
-    ci_low = response - 1.96 * se,
-    ci_high = response + 1.96 * se,
-    .groups = "drop"
-  ) %>%
-  filter(n >= 10) %>%
-  rename(mpr_category = !!sym(mpr_var)) %>%
-  left_join(bmi_mpr_totals, by = c("bmi_category", "mpr_category")) %>%
-  mutate(
-    facet_label_bmi = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
-    facet_label_bmi = factor(facet_label_bmi, levels = unique(facet_label_bmi[order(match(bmi_category, c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Overall")))])),
-    mpr_category = factor(mpr_category, levels = c("<80%", ">=80%")),
-    type = "Predicted"
-  )
+# # Calculate predicted response by BMI, drug, and MPR
+# bmi_mpr_drug_hba1c_predicted <- dataset_with_MPR_bmi_all %>%
+#   filter(!is.na(bmi_category)) %>%
+#   filter(!is.na(!!sym(mpr_var))) %>%
+#   pivot_longer(
+#     cols = starts_with("pred."),
+#     names_to = "drug",
+#     values_to = "predicted_hba1c",
+#     names_prefix = "pred."
+#   ) %>%
+#   filter(drug != "drugclass") %>%  # Exclude pred.drugclass
+#   mutate(
+#     predicted_response = predicted_hba1c - prehba1c
+#   ) %>%
+#   group_by(bmi_category, drug, !!sym(mpr_var)) %>%
+#   summarise(
+#     n = n(),
+#     response = mean(predicted_response, na.rm = TRUE),
+#     se = sd(predicted_response, na.rm = TRUE) / sqrt(sum(!is.na(predicted_response))),
+#     ci_low = response - 1.96 * se,
+#     ci_high = response + 1.96 * se,
+#     .groups = "drop"
+#   ) %>%
+#   filter(n >= 10) %>%
+#   rename(mpr_category = !!sym(mpr_var)) %>%
+#   left_join(bmi_mpr_totals, by = c("bmi_category", "mpr_category")) %>%
+#   mutate(
+#     facet_label_bmi = paste0(bmi_category, "\n(n=", prettyNum(total_n, big.mark=","), ")"),
+#     facet_label_bmi = factor(facet_label_bmi, levels = unique(facet_label_bmi[order(match(bmi_category, bmi_plot_levels))])),
+#     mpr_category = factor(mpr_category, levels = c("<80%", ">=80%")),
+#     type = "Predicted"
+#   )
 
-# Combine observed and predicted (observed only from the original observed data)
-bmi_mpr_drug_hba1c_combined <- bind_rows(
-  bmi_mpr_drug_hba1c_observed,
-  bmi_mpr_drug_hba1c_predicted
-)
+# # Combine observed and predicted (observed only from the original observed data)
+# bmi_mpr_drug_hba1c_combined <- bind_rows(
+#   bmi_mpr_drug_hba1c_observed,
+#   bmi_mpr_drug_hba1c_predicted
+# )
 
-# Ensure proper BMI category order for combined data
-bmi_mpr_drug_hba1c_combined <- bmi_mpr_drug_hba1c_combined %>%
-  mutate(bmi_category = factor(bmi_category, levels = c("BMI: <30 kg/m²", "BMI: 30-<35 kg/m²", "BMI: 35-<40 kg/m²", "BMI: >=40 kg/m²", "Overall")))
+# # Ensure proper BMI category order for combined data
+# bmi_mpr_drug_hba1c_combined <- bmi_mpr_drug_hba1c_combined %>%
+#   mutate(bmi_category = factor(bmi_category, levels = bmi_plot_levels))
 
-# Calculate y-axis limits for combined data
-y_min_comb <- min(bmi_mpr_drug_hba1c_combined$ci_low, na.rm = TRUE)
-y_max_comb <- max(bmi_mpr_drug_hba1c_combined$ci_high, na.rm = TRUE)
-y_buffer_comb <- (y_max_comb - y_min_comb) * 0.1
-y_limits_comb <- c(y_min_comb - y_buffer_comb, y_max_comb + y_buffer_comb)
+# # Calculate y-axis limits for combined data
+# y_min_comb <- min(bmi_mpr_drug_hba1c_combined$ci_low, na.rm = TRUE)
+# y_max_comb <- max(bmi_mpr_drug_hba1c_combined$ci_high, na.rm = TRUE)
+# y_buffer_comb <- (y_max_comb - y_min_comb) * 0.1
+# y_limits_comb <- c(y_min_comb - y_buffer_comb, y_max_comb + y_buffer_comb)
 
-# Plot function for observed and predicted
-create_bmi_mpr_plot_combined <- function(data, mpr_cat, include_legend = FALSE, include_title = FALSE, y_lim = NULL) {
-  data_filtered <- data %>% filter(mpr_category == mpr_cat)
+# # Plot function for observed and predicted
+# create_bmi_mpr_plot_combined <- function(data, mpr_cat, include_legend = FALSE, include_title = FALSE, y_lim = NULL) {
+#   data_filtered <- data %>% filter(mpr_category == mpr_cat)
   
-  p <- data_filtered %>%
-    ggplot(aes(x = drug, y = response, fill = drug)) +
-    geom_col(aes(alpha = type), position = position_dodge(width = 0.75), width = 0.7, color = "black", size = 0.1) +
-    geom_errorbar(aes(ymin = ci_low, ymax = ci_high, group = type), 
-                  position = position_dodge(width = 0.75), width = 0.3, linewidth = 0.7, color = "black") +
-    geom_hline(yintercept = 0, linetype = "dashed", color = "red", size = 0.5) +
-    scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
-    scale_alpha_manual(values = c("Observed" = 1, "Predicted" = 0.5), name = NULL) +
-    scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
-    scale_y_continuous(limits = y_lim) +
-    facet_wrap(~ facet_label_bmi, nrow = 1) +
-    labs(
-      x = NULL,
-      y = "HbA1c response (mmol/mol)",
-      title = if(include_title) paste("HbA1c response (Observed vs Predicted) by BMI subgroup and", sub("_cat_simple|_cat", "", mpr_var)) else NULL,
-      subtitle = paste("MPR:", mpr_cat)
-    ) +
-    theme_minimal() +
-    theme(
-      axis.text.x = element_text(angle = 45, hjust = 1),
-      panel.spacing = unit(1, "lines"),
-      legend.position = if(include_legend) "bottom" else "none",
-      strip.text = element_text(size = 10),
-      plot.title = element_text(size = 14, face = "bold"),
-      plot.subtitle = element_text(size = 11, hjust = 0.5)
-    )
+#   p <- data_filtered %>%
+#     ggplot(aes(x = drug, y = response, fill = drug)) +
+#     geom_col(aes(alpha = type), position = position_dodge(width = 0.75), width = 0.7, color = "black", size = 0.1) +
+#     geom_errorbar(aes(ymin = ci_low, ymax = ci_high, group = type), 
+#                   position = position_dodge(width = 0.75), width = 0.3, linewidth = 0.7, color = "black") +
+#     geom_hline(yintercept = 0, linetype = "dashed", color = "red", size = 0.5) +
+#     scale_fill_manual(values = drug_colours_github, name = NULL, labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+#     scale_alpha_manual(values = c("Observed" = 1, "Predicted" = 0.5), name = NULL) +
+#     scale_x_discrete(labels = c("SGLT2" = "SGLT2i", "GLP1" = "GLP-1RA", "DPP4" = "DPP4i", "SU" = "SU", "TZD" = "TZD")) +
+#     scale_y_continuous(limits = y_lim) +
+#     facet_wrap(~ facet_label_bmi, nrow = 1) +
+#     labs(
+#       x = NULL,
+#       y = make_axis_label("HbA1c response (mmol/mol)"),
+#       title = if(include_title) make_axis_label(paste("HbA1c response (Observed vs Predicted) by BMI subgroup and", sub("_cat_simple|_cat", "", mpr_var))) else NULL,
+#       subtitle = paste("MPR:", mpr_cat)
+#     ) +
+#     theme_minimal() +
+#     theme(
+#       axis.text.x = element_text(angle = 45, hjust = 1),
+#       panel.spacing = unit(1, "lines"),
+#       legend.position = if(include_legend) "bottom" else "none",
+#       strip.text = element_text(size = 10),
+#       plot.title = element_text(size = 14, face = "bold"),
+#       plot.subtitle = element_text(size = 11, hjust = 0.5)
+#     )
   
-  return(p)
-}
+#   return(p)
+# }
 
-# Create combined plots for each MPR category
-plot_comb_low <- create_bmi_mpr_plot_combined(bmi_mpr_drug_hba1c_combined, "<80%", include_legend = FALSE, include_title = TRUE, y_lim = y_limits_comb)
-plot_comb_high <- create_bmi_mpr_plot_combined(bmi_mpr_drug_hba1c_combined, ">=80%", include_legend = TRUE, include_title = FALSE, y_lim = y_limits_comb)
+# # Create combined plots for each MPR category
+# plot_comb_low <- create_bmi_mpr_plot_combined(bmi_mpr_drug_hba1c_combined, "<80%", include_legend = FALSE, include_title = TRUE, y_lim = y_limits_comb)
+# plot_comb_high <- create_bmi_mpr_plot_combined(bmi_mpr_drug_hba1c_combined, ">=80%", include_legend = TRUE, include_title = FALSE, y_lim = y_limits_comb)
 
-# Combine observed + predicted plots with patchwork
-plot_bmi_mpr_combined <- plot_comb_low / plot_comb_high
+# # Combine observed + predicted plots with patchwork
+# plot_bmi_mpr_combined <- plot_comb_low / plot_comb_high
 
-ggsave(
-  paste0(output_path, "/06.bmi_drug_obs_pred_error_bar_by_mpr.pdf"),
-  plot_bmi_mpr_combined,
-  width = 16,
-  height = 8
-)
+# ggsave(
+#   paste0(output_path, "/06.bmi_drug_obs_pred_error_bar_by_mpr.pdf"),
+#   plot_bmi_mpr_combined,
+#   width = 16,
+#   height = 8
+# )
 
 
 
@@ -548,8 +576,8 @@ overall_benefit_calibration_mpr_low_estimate <- cateval::compute_overall_benefit
 
 print("MPR <80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_low_estimate)
-#     mean     coef coef_low coef_high n_groups   n
-# 1 5.9349 4.425638 2.714802  6.136475        1 598
+#       mean     coef coef_low coef_high n_groups   n
+# 1 5.981523 4.832891 3.121796  6.543985        1 593
 ### MPR >=80% ----
 
 analysis_mpr_high <- analysis_primaryoutcome_mpr %>%
@@ -587,7 +615,7 @@ overall_benefit_calibration_mpr_high_estimate <- cateval::compute_overall_benefi
 print("MPR >=80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_high_estimate)
 #       mean     coef coef_low coef_high n_groups    n
-# 1 6.433507 7.407524 6.436378   8.37867        1 1633
+# 1 6.355921 7.758394  6.79777  8.719018        1 1635
 
 ## Pairwise calibration by MPR category ----
 
@@ -636,10 +664,17 @@ plot_calibration_mpr_low <- overall_benefit_calibration_mpr_low %>%
   geom_point() +
   geom_errorbar() +
   geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+  scale_x_continuous(breaks = scales::breaks_width(2)) +
+  scale_y_continuous(breaks = scales::breaks_width(2)) +
+  coord_equal(
+    xlim = range(c(overall_benefit_calibration_mpr_low$mean, overall_benefit_calibration_mpr_low$coef_low, overall_benefit_calibration_mpr_low$coef_high, 0), na.rm = TRUE),
+    ylim = range(c(overall_benefit_calibration_mpr_low$mean, overall_benefit_calibration_mpr_low$coef_low, overall_benefit_calibration_mpr_low$coef_high, 0), na.rm = TRUE),
+    expand = FALSE
+  ) +
   theme_minimal() +
   labs(
-    x = "Predicted HbA1c benefit (mmol/mol)", 
-    y = "Observed HbA1c benefit* (mmol/mol)", 
+    x = make_axis_label("Predicted HbA1c benefit (mmol/mol)"),
+    y = make_axis_label("Observed HbA1c benefit (mmol/mol)"),
     title = paste0("Overall benefit: MPR <80% (", sum(overall_benefit_calibration_mpr_low$n), " matched pairs)")
   )
 
@@ -651,10 +686,17 @@ plot_calibration_mpr_high <- overall_benefit_calibration_mpr_high %>%
   geom_point() +
   geom_errorbar() +
   geom_smooth(method = "lm", formula = y ~ x, se = TRUE) +
+  scale_x_continuous(breaks = scales::breaks_width(2)) +
+  scale_y_continuous(breaks = scales::breaks_width(2)) +
+  coord_equal(
+    xlim = range(c(overall_benefit_calibration_mpr_high$mean, overall_benefit_calibration_mpr_high$coef_low, overall_benefit_calibration_mpr_high$coef_high, 0), na.rm = TRUE),
+    ylim = range(c(overall_benefit_calibration_mpr_high$mean, overall_benefit_calibration_mpr_high$coef_low, overall_benefit_calibration_mpr_high$coef_high, 0), na.rm = TRUE),
+    expand = FALSE
+  ) +
   theme_minimal() +
   labs(
-    x = "Predicted HbA1c benefit (mmol/mol)", 
-    y = "Observed HbA1c benefit* (mmol/mol)", 
+    x = make_axis_label("Predicted HbA1c benefit (mmol/mol)"),
+    y = make_axis_label("Observed HbA1c benefit (mmol/mol)"),
     title = paste0("Overall benefit: MPR >=80% (", sum(overall_benefit_calibration_mpr_high$n), " matched pairs)")
   )
 
@@ -672,11 +714,11 @@ ggsave(
 ### Pairwise calibration plots ----
 
 plot_drugpairs_mpr_low <- unified_analysis_mpr_low %>%
-  filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "DPP4")) %>%
-  filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "TZD")) %>%
-  filter(!(n_groups %in% c(10) & drug1 == "SU" & drug2 == "DPP4")) %>%
-  filter(!(n_groups %in% c(5, 10) & drug1 == "TZD" & drug2 == "DPP4")) %>%
-  filter(!(n_groups %in% c(10) & drug1 == "SGLT2" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "TZD")) %>%
+  # filter(!(n_groups %in% c(10) & drug1 == "SU" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(5, 10) & drug1 == "TZD" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(10) & drug1 == "SGLT2" & drug2 == "DPP4")) %>%
   mutate(
     drug1 = str_replace_all(drug1, drug_names),
     drug2 = str_replace_all(drug2, drug_names)
@@ -698,22 +740,25 @@ plot_drugpairs_mpr_low <- unified_analysis_mpr_low %>%
   geom_vline(aes(xintercept = 0), colour = "black", linetype = "dashed") +
   geom_hline(aes(yintercept = 0), colour = "black", linetype = "dashed") +
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
-  geom_point() +
-  geom_errorbar() +
+  geom_point(colour = "#800020") +
+  geom_errorbar(colour = "#800020") +
   facet_wrap(~title, nrow = 2) +
-  theme_minimal() +
+  coord_fixed(ratio = 1) +
+  scale_x_continuous(limits = function(x) c(-max(abs(x)), max(abs(x)))) +
+  scale_y_continuous(limits = function(x) c(-max(abs(x)), max(abs(x)))) +
+  theme_classic() +
   labs(
-    x = "Predicted HbA1c benefit (mmol/mol)", 
-    y = "Observed HbA1c benefit* (mmol/mol)",
+    x = make_axis_label("Predicted HbA1c benefit (mmol/mol)"),
+    y = make_axis_label("Observed HbA1c benefit (mmol/mol)"),
     title = "Pairwise calibration: MPR <80%"
   )
 
 plot_drugpairs_mpr_high <- unified_analysis_mpr_high %>%
-  filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "DPP4")) %>%
-  filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "TZD")) %>%
-  filter(!(n_groups %in% c(10) & drug1 == "SU" & drug2 == "DPP4")) %>%
-  filter(!(n_groups %in% c(5, 10) & drug1 == "TZD" & drug2 == "DPP4")) %>%
-  filter(!(n_groups %in% c(10) & drug1 == "SGLT2" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(5, 10) & drug1 == "GLP1" & drug2 == "TZD")) %>%
+  # filter(!(n_groups %in% c(10) & drug1 == "SU" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(5, 10) & drug1 == "TZD" & drug2 == "DPP4")) %>%
+  # filter(!(n_groups %in% c(10) & drug1 == "SGLT2" & drug2 == "DPP4")) %>%
   mutate(
     drug1 = str_replace_all(drug1, drug_names),
     drug2 = str_replace_all(drug2, drug_names)
@@ -735,13 +780,16 @@ plot_drugpairs_mpr_high <- unified_analysis_mpr_high %>%
   geom_vline(aes(xintercept = 0), colour = "black", linetype = "dashed") +
   geom_hline(aes(yintercept = 0), colour = "black", linetype = "dashed") +
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
-  geom_point() +
-  geom_errorbar() +
+  geom_point(colour = "#800020") +
+  geom_errorbar(colour = "#800020") +
   facet_wrap(~title, nrow = 2) +
-  theme_minimal() +
+  coord_fixed(ratio = 1) +
+  scale_x_continuous(limits = function(x) c(-max(abs(x)), max(abs(x)))) +
+  scale_y_continuous(limits = function(x) c(-max(abs(x)), max(abs(x)))) +
+  theme_classic() +
   labs(
-    x = "Predicted HbA1c benefit (mmol/mol)", 
-    y = "Observed HbA1c benefit* (mmol/mol)",
+    x = make_axis_label("Predicted HbA1c benefit (mmol/mol)"),
+    y = make_axis_label("Observed HbA1c benefit (mmol/mol)"),
     title = "Pairwise calibration: MPR >=80%"
   )
 
@@ -794,6 +842,13 @@ mpr_summary_by_drug <- dataset_with_MPR %>%
 
 print("MPR Summary by Drug Class:")
 print(mpr_summary_by_drug)
+#   drugclass     n mean_mpr sd_mpr n_mpr_less80 pct_mpr_less80 n_mpr_80plus
+#   <chr>     <int>    <dbl>  <dbl>        <int>          <dbl>        <int>
+# 1 DPP4       3785    101.    33.5          766           20.2         3019
+# 2 GLP1       1193     83.9   49.7          453           38.0          740
+# 3 SGLT2      3280     96.6   38.0          844           25.7         2436
+# 4 SU         3925    103.   116.          1049           26.7         2876
+# 5 TZD         849    101.    51.4          189           22.3          660
 
 ## Overall MPR summary ----
 
@@ -812,6 +867,9 @@ mpr_summary_overall <- dataset_with_MPR %>%
 
 print("Overall MPR Summary:")
 print(mpr_summary_overall)
+# 1   Overall 13032 98.96262 72.06981         3301       25.32996         9731
+#   pct_mpr_80plus
+# 1       74.67004
 
 ## Combined MPR summary table ----
 
@@ -852,6 +910,13 @@ mpr_coefficients_by_drug <- dataset_for_regression %>%
 
 print("Coefficient for MPR >=80% vs <80% on HbA1c Response by Drug:")
 print(mpr_coefficients_by_drug)
+#   drugclass     n n_mpr_less80 n_mpr_80plus coefficient    se ci_low ci_high
+#   <chr>     <int>        <int>        <int>       <dbl> <dbl>  <dbl>   <dbl>
+# 1 DPP4       3785          766         3019       -3.86 0.605  -5.04   -2.67
+# 2 GLP1       1193          453          740       -5.83 0.965  -7.73   -3.94
+# 3 SGLT2      3280          844         2436       -5.32 0.500  -6.30   -4.34
+# 4 SU         3925         1049         2876       -4.09 0.533  -5.14   -3.05
+# 5 TZD         849          189          660       -8.58 1.24  -11.0    -6.15
 
 ## Overall coefficient for MPR effect ----
 
@@ -871,6 +936,10 @@ mpr_coefficient_overall <- data.frame(
 
 print("Overall Coefficient for MPR >=80% vs <80% on HbA1c Response:")
 print(mpr_coefficient_overall)
+#                         drugclass     n n_mpr_less80 n_mpr_80plus coefficient
+# MPR_adj_cat_simple>=80%   Overall 13032         3301         9731   -4.405491
+#                                se    ci_low   ci_high      p_value
+# MPR_adj_cat_simple>=80% 0.2987295 -4.991001 -3.819981 7.907793e-49
 
 ## Combined coefficients table ----
 
