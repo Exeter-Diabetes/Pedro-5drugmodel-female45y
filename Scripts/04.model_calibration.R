@@ -647,6 +647,12 @@ analysis_edited_target <- analysis_primaryoutcome %>%
 
 glm_target_hba1c <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target, family = binomial)
 
+# information on odds for concordant therapy
+glm_target_hba1c_swapped <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target %>% mutate(concordant = factor(concordant, levels = c("Discordant", "Concordant"))), family = binomial)
+
+print(exp(cbind(OR = coef(glm_target_hba1c_swapped), confint(glm_target_hba1c_swapped))))
+
+
 ref_prehba1c_target <- mean(model.frame(glm_target_hba1c)$prehba1c, na.rm = TRUE)
 concordance_levels <- unique(analysis_edited_target$concordant)
 prediction_grid_target <- data.frame(
