@@ -556,7 +556,7 @@ plot_tol3_optimal &
   )
 dev.off()
 
-pdf("Outputs/04.figure_4.pdf", width = 14, height = 6)
+pdf("Outputs/04.sfigure_6.pdf", width = 14, height = 6)
 plot_tol3_optimal &
   theme(
     plot.title = element_text(size = 18),

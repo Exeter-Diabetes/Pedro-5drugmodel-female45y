@@ -897,7 +897,7 @@ ggsave(
 
 
 ggsave(
-  paste0(output_path, "/05.sfigure_4.pdf"),
+  paste0(output_path, "/05.sfigure_7.pdf"),
   combined_outcomes_plot &
     theme(
       axis.title = element_text(size = 11),
