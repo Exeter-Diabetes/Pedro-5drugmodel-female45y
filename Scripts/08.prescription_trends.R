@@ -143,9 +143,11 @@ p_annual <- prescriptions_annual %>%
     legend.title = element_blank()
   )
 
-pdf("Outputs/08.prescription_proportions_annual.pdf", width = 5, height = 4)
-print(p_annual)
-dev.off()
+ggsave("Outputs/08.prescription_proportions_annual.pdf",
+  p_annual,
+  width = 5,
+  height = 4
+)
 
 
 
