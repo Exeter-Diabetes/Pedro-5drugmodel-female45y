@@ -175,7 +175,14 @@ for (var in vars_to_exclude) {
   analysis_dataset_complete[[var]] <- analysis_edited[[var]]
 }
 
-analysis_imputed <- analysis_dataset_complete
+analysis_imputed <- analysis_dataset_complete %>%
+  mutate(
+    pred.SGLT2 = predict(m1.5.final, newdata = analysis_dataset_complete %>% mutate(drugclass = "SGLT2")),
+    pred.GLP1 = predict(m1.5.final, newdata = analysis_dataset_complete %>% mutate(drugclass = "GLP1")),
+    pred.DPP4 = predict(m1.5.final, newdata = analysis_dataset_complete %>% mutate(drugclass = "DPP4")),
+    pred.SU = predict(m1.5.final, newdata = analysis_dataset_complete %>% mutate(drugclass = "SU")),
+    pred.TZD = predict(m1.5.final, newdata = analysis_dataset_complete %>% mutate(drugclass = "TZD"))
+  )
 
 
 
@@ -200,15 +207,8 @@ analysis_primaryoutcome <- analysis_imputed %>%
 nrow(analysis_primaryoutcome)
 length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
 
-# predictions from the model
-analysis_primaryoutcome <- analysis_primaryoutcome %>%
-  mutate(
-    pred.SGLT2 = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "SGLT2")),
-    pred.GLP1 = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "GLP1")),
-    pred.DPP4 = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "DPP4")),
-    pred.SU = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "SU")),
-    pred.TZD = predict(m1.5.final, newdata = analysis_primaryoutcome %>% mutate(drugclass = "TZD"))
-  )
+# predictions from the model (already computed on analysis_imputed and carried
+# through the !is.na(posthba1cfinal) filter above)
 
 
 
@@ -217,36 +217,21 @@ analysis_primaryoutcome <- analysis_primaryoutcome %>%
 
 ## Rank 1 ----
 
-overall_benefit_calibration_rank1_summary <- cateval::compute_overall_benefit_performance(
+matched_rank1 <- cateval::match_benefit_pairs(
   data = analysis_primaryoutcome %>% mutate(hba1c_group = ntile(prehba1c, 20)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
+  match.exact = c("hba1c_group"),
+  symmetric = FALSE
 )
 
-overall_benefit_calibration_rank1 <- cateval::compute_overall_benefit(
-  data = analysis_primaryoutcome %>% mutate(hba1c_group = ntile(prehba1c, 20)),
-  drug_var = "drugclass",
-  outcome_var = "posthba1cfinal",
-  cal_groups = 10,
-  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
-  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
-)
+overall_benefit_calibration_rank1_summary <- cateval::benefit_calibration(matched_rank1$concordant)
 
-overall_benefit_calibration_rank1_estimate_value <- cateval::compute_overall_benefit(
-  data = analysis_primaryoutcome %>% mutate(hba1c_group = ntile(prehba1c, 20)),
-  drug_var = "drugclass",
-  outcome_var = "posthba1cfinal",
-  cal_groups = 1,
-  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
-  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
-)
-#       mean     coef coef_low coef_high n_groups    n
-# 1 5.981237 6.321047  5.46703  7.175064        1 2322
+overall_benefit_calibration_rank1 <- cateval::benefit_deciles(matched_rank1$concordant, cal_groups = 10)
+
+overall_benefit_calibration_rank1_estimate_value <- cateval::benefit_overall(matched_rank1$concordant)
 
 
 
@@ -281,7 +266,7 @@ make_axis_label <- function(text) {
 ## Overall calibration ----
 
 plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
-  ggplot(aes(x = mean, y = coef, ymin = coef_low, ymax = coef_high)) +
+  ggplot(aes(x = pred.benefit, y = obs.benefit, ymin = lower.ci, ymax = upper.ci)) +
   geom_vline(aes(xintercept = 0), colour = "black", linetype = "dashed") +
   geom_hline(aes(yintercept = 0), colour = "black", linetype = "dashed") +
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
@@ -291,21 +276,23 @@ plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
   scale_x_continuous(breaks = scales::breaks_width(2)) +
   scale_y_continuous(breaks = scales::breaks_width(2)) +
   coord_equal(
-    xlim = range(c(overall_benefit_calibration_rank1$mean, overall_benefit_calibration_rank1$coef_low, overall_benefit_calibration_rank1$coef_high, 0), na.rm = TRUE),
-    ylim = range(c(overall_benefit_calibration_rank1$mean, overall_benefit_calibration_rank1$coef_low, overall_benefit_calibration_rank1$coef_high, 0), na.rm = TRUE),
+    xlim = range(c(overall_benefit_calibration_rank1$pred.benefit, overall_benefit_calibration_rank1$lower.ci, overall_benefit_calibration_rank1$upper.ci, 0), na.rm = TRUE),
+    ylim = range(c(overall_benefit_calibration_rank1$pred.benefit, overall_benefit_calibration_rank1$lower.ci, overall_benefit_calibration_rank1$upper.ci, 0), na.rm = TRUE),
     expand = FALSE
   ) +
   theme_minimal() +
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)", title = paste0("Overall benefit (", sum(overall_benefit_calibration_rank1$n), " matched pairs)"))
 
-pdf("Outputs/04.post_overall_calibration.pdf", width = 7, height = 7)
-plot_calibration_rank1 +
-  theme(
-    axis.title = element_text(size = 17),
-    axis.text = element_text(size = 15),
-    plot.margin = margin(16.5, 16.5, 5.5, 5.5, unit = "pt")
-  )
-dev.off()
+ggsave("Outputs/04.post_overall_calibration.pdf",
+  plot_calibration_rank1 +
+    theme(
+      axis.title = element_text(size = 17),
+      axis.text = element_text(size = 15),
+      plot.margin = margin(16.5, 16.5, 5.5, 5.5, unit = "pt")
+    ),
+  width = 7,
+  height = 7
+)
 
 
 
@@ -358,15 +345,17 @@ plot_drugpairs <- unified_analysis_adj %>%
   labs(x = "Predicted HbA1c benefit (mmol/mol)", y = "Observed HbA1c benefit* (mmol/mol)")
 
 
-pdf("Outputs/04.drug_pair_standard.pdf", width = 12, height = 5)
-plot_drugpairs +
-  theme(
-    axis.title = element_text(size = 15),
-    axis.text = element_text(size = 13),
-    panel.spacing = unit(1, "lines"),
-    strip.text = element_text(size = 13)
-  )
-dev.off()
+ggsave("Outputs/04.drug_pair_standard.pdf",
+  plot_drugpairs +
+    theme(
+      axis.title = element_text(size = 15),
+      axis.text = element_text(size = 13),
+      panel.spacing = unit(1, "lines"),
+      strip.text = element_text(size = 13)
+    ),
+  width = 12,
+  height = 5
+)
 
 
 
@@ -547,23 +536,27 @@ plot_tol3_optimal <- tolerance3_optimal %>%
 plot_tol3_optimal[[2]] <- plot_tol3_optimal[[2]] +
   labs(title = expression("Predicted HbA"["1c"] * "-optimal drug classes"))
 
-pdf("Outputs/04.drug_combinations.pdf", width = 14, height = 6)
-plot_tol3_optimal &
-  theme(
-    plot.title = element_text(size = 18),
-    plot.subtitle = element_text(size = 14),
-    axis.text.x = element_text(size = 10)
-  )
-dev.off()
+ggsave("Outputs/04.drug_combinations.pdf",
+  plot_tol3_optimal &
+    theme(
+      plot.title = element_text(size = 18),
+      plot.subtitle = element_text(size = 14),
+      axis.text.x = element_text(size = 10)
+    ),
+  width = 14,
+  height = 6
+)
 
-pdf("Outputs/04.sfigure_6.pdf", width = 14, height = 6)
-plot_tol3_optimal &
-  theme(
-    plot.title = element_text(size = 18),
-    plot.subtitle = element_text(size = 14),
-    axis.text.x = element_text(size = 10)
-  )
-dev.off()
+ggsave("Outputs/04.sfigure_6.pdf",
+  plot_tol3_optimal &
+    theme(
+      plot.title = element_text(size = 18),
+      plot.subtitle = element_text(size = 14),
+      axis.text.x = element_text(size = 10)
+    ),
+  width = 14,
+  height = 6
+)
 
 
 ### Rank 1 optimal therapy ----
@@ -616,23 +609,84 @@ plot_best_drug_github <- patchwork::wrap_plots(
   )
 
 
-pdf("Outputs/04.optimal_therapy_rank1.pdf", width = 10, height = 3.5)
-plot_best_drug_github &
-  theme(
-    axis.text.y = element_text(size = 18),
-    legend.text = element_text(size = 10)
-  )
-dev.off()
+ggsave("Outputs/04.optimal_therapy_rank1.pdf",
+  plot_best_drug_github &
+    theme(
+      axis.text.y = element_text(size = 18),
+      legend.text = element_text(size = 10)
+    ),
+  width = 10,
+  height = 3.5
+)
 
 
 ## Outcomes ----
 
-## HbA1c change by concordance (lm model adjusted by baseline)
-analysis_edited_hba1c <- analysis_primaryoutcome %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
+### Matched concordant/discordant patients ----
+# Each outcome below is compared within its own matched cohort: concordant
+# patients (received the model's HbA1c-recommended drug) matched 1:1 (with
+# replacement) to a clinically similar discordant patient, via
+# cateval::match_benefit_pairs(). The HbA1c outcome reuses matched_rank1
+# (built earlier for the overall-benefit calibration, on the HbA1c-eligible
+# population). Weight, SBP, discontinuation and DKA are matched separately,
+# each restricted first to the population with that outcome's own data
+# available (e.g. non-missing preweight & postweightfinal for weight), rather
+# than inheriting the HbA1c cohort's restrictions.
+#
+# match_benefit_pairs() only returns the matching covariates for the
+# concordant (index) patient and no patient identifier, so `pated` is
+# recovered for both patients of each pair via their row position in the same
+# drop_na(matching_var) pipeline that match_benefit_pairs() runs internally
+# (cateval_row_id_conc / _disc). Because matching is done with replacement,
+# the same discordant patient can appear in more than one pair.
+
+rank1_matching_var <- c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline")
+rank1_pred_cols <- paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD"))
+
+# Recover `pated` for both patients of every matched pair and reshape to one
+# row per matched patient (long format).
+attach_matched_patients <- function(matched_pairs, data, matching_var) {
+  id_lookup <- data %>%
+    tidyr::drop_na(all_of(matching_var)) %>%
+    mutate(cateval_row_id = row_number()) %>%
+    select(cateval_row_id, pated)
+
+  bind_rows(
+    matched_pairs %>%
+      left_join(id_lookup, by = c("cateval_row_id_conc" = "cateval_row_id")) %>%
+      transmute(pair_id = subclass, pated, drugclass = concordant_drug, concordant = "Concordant"),
+    matched_pairs %>%
+      left_join(id_lookup, by = c("cateval_row_id_disc" = "cateval_row_id")) %>%
+      transmute(pair_id = subclass, pated, drugclass = discordant_drug, concordant = "Discordant")
   ) %>%
+    mutate(concordant = factor(concordant, levels = c("Concordant", "Discordant")))
+}
+
+# Match on a given outcome's own eligible population (data already filtered to
+# non-missing outcome_var) and return the long-format matched-patient table.
+build_matched_outcome <- function(data, outcome_var) {
+  matched <- cateval::match_benefit_pairs(
+    data = data,
+    drug_var = "drugclass",
+    outcome_var = outcome_var,
+    pred_cols = rank1_pred_cols,
+    matching_var = rank1_matching_var,
+    match.exact = c("hba1c_group"),
+    symmetric = FALSE
+  )
+  attach_matched_patients(matched$concordant, data, rank1_matching_var)
+}
+
+matched_patients_rank1 <- attach_matched_patients(
+  matched_rank1$concordant,
+  analysis_primaryoutcome %>% mutate(hba1c_group = ntile(prehba1c, 20)),
+  rank1_matching_var
+) %>%
+  left_join(analysis_primaryoutcome %>% select(pated, prehba1c, posthba1cfinal), by = "pated") %>%
+  left_join(analysis_additional_outcomes, by = "pated")
+
+## HbA1c change by concordance (lm model adjusted by baseline, matched sample)
+analysis_edited_hba1c <- matched_patients_rank1 %>%
   filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
 
 lm_hba1c_change <- lm(posthba1cfinal ~ prehba1c + concordant, data = analysis_edited_hba1c)
@@ -663,13 +717,9 @@ hba1c_change_percent_results <- hba1c_change_results %>%
   )
 
 
-## Target HbA1c < 7% by concordance (logistic regression adjusted by baseline)
-analysis_edited_target <- analysis_primaryoutcome %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant"),
-    target_hba1c = ifelse(posthba1cfinal < 53, 1, 0)
-  ) %>%
+## Target HbA1c < 7% by concordance (logistic regression adjusted by baseline, matched sample)
+analysis_edited_target <- matched_patients_rank1 %>%
+  mutate(target_hba1c = ifelse(posthba1cfinal < 53, 1, 0)) %>%
   filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
 
 glm_target_hba1c <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target, family = binomial)
@@ -697,13 +747,19 @@ target_hba1c_results <- prediction_grid_target %>%
   ) %>%
   select(concordant, response, ci_low, ci_high)
 
-## Weight change by concordance (lm model adjusted by baseline)
-analysis_edited_weight <- analysis_primaryoutcome %>%
-  left_join(analysis_additional_outcomes, by = "pated") %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
-  ) %>%
+## Weight change by concordance (lm model adjusted by baseline, matched sample)
+# Matched separately from HbA1c: population restricted to patients with a
+# recorded weight change before matching.
+matched_patients_weight <- build_matched_outcome(
+  analysis_imputed %>%
+    left_join(analysis_additional_outcomes, by = "pated") %>%
+    filter(!is.na(preweight) & !is.na(postweightfinal)) %>%
+    mutate(hba1c_group = ntile(prehba1c, 20)),
+  outcome_var = "postweightfinal"
+) %>%
+  left_join(analysis_additional_outcomes, by = "pated")
+
+analysis_edited_weight <- matched_patients_weight %>%
   filter(!is.na(preweight) & !is.na(postweightfinal))
 
 lm_weight_change <- lm(postweightfinal ~ preweight + concordant, data = analysis_edited_weight)
@@ -725,13 +781,19 @@ weight_change_results <- prediction_grid_weight %>%
   ) %>%
   select(concordant, response, ci_low, ci_high)
 
-## SBP change by concordance (lm model adjusted by baseline)
-analysis_edited_sbp <- analysis_primaryoutcome %>%
-  left_join(analysis_additional_outcomes, by = "pated") %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
-  ) %>%
+## SBP change by concordance (lm model adjusted by baseline, matched sample)
+# Matched separately from HbA1c: population restricted to patients with a
+# recorded SBP change before matching.
+matched_patients_sbp <- build_matched_outcome(
+  analysis_imputed %>%
+    left_join(analysis_additional_outcomes, by = "pated") %>%
+    filter(!is.na(presbp) & !is.na(postsbpfinal)) %>%
+    mutate(hba1c_group = ntile(prehba1c, 20)),
+  outcome_var = "postsbpfinal"
+) %>%
+  left_join(analysis_additional_outcomes, by = "pated")
+
+analysis_edited_sbp <- matched_patients_sbp %>%
   filter(!is.na(presbp) & !is.na(postsbpfinal))
 
 lm_sbp_change <- lm(postsbpfinal ~ presbp + concordant, data = analysis_edited_sbp)
@@ -753,13 +815,19 @@ sbp_change_results <- prediction_grid_sbp %>%
   ) %>%
   select(concordant, response, ci_low, ci_high)
 
-## Discontinuation by concordance (logistic regression unadjusted)
-analysis_edited_discontinuation <- analysis_primaryoutcome %>%
-  left_join(analysis_additional_outcomes, by = "pated") %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
-  ) %>%
+## Discontinuation by concordance (logistic regression unadjusted, matched sample)
+# Matched separately from HbA1c: population restricted to patients with
+# recorded 3-month discontinuation status before matching.
+matched_patients_discontinuation <- build_matched_outcome(
+  analysis_imputed %>%
+    left_join(analysis_additional_outcomes, by = "pated") %>%
+    filter(!is.na(stopdrug_3m_3mFU)) %>%
+    mutate(hba1c_group = ntile(prehba1c, 20)),
+  outcome_var = "stopdrug_3m_3mFU"
+) %>%
+  left_join(analysis_additional_outcomes, by = "pated")
+
+analysis_edited_discontinuation <- matched_patients_discontinuation %>%
   filter(!is.na(stopdrug_3m_3mFU))
 
 glm_discontinuation <- glm(stopdrug_3m_3mFU ~ concordant, data = analysis_edited_discontinuation, family = binomial)
@@ -779,13 +847,19 @@ discontinuation_results <- prediction_grid_discontinuation %>%
   ) %>%
   select(concordant, response, ci_low, ci_high)
 
-## DKA by concordance (logistic regression unadjusted)
-analysis_edited_dka <- analysis_primaryoutcome %>%
-  left_join(analysis_additional_outcomes, by = "pated") %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant")
-  ) %>%
+## DKA by concordance (logistic regression unadjusted, matched sample)
+# Matched separately from HbA1c: population restricted to patients with
+# recorded 1-year DKA status before matching.
+matched_patients_dka <- build_matched_outcome(
+  analysis_imputed %>%
+    left_join(analysis_additional_outcomes, by = "pated") %>%
+    filter(!is.na(dka_within_1y)) %>%
+    mutate(hba1c_group = ntile(prehba1c, 20)),
+  outcome_var = "dka_within_1y"
+) %>%
+  left_join(analysis_additional_outcomes, by = "pated")
+
+analysis_edited_dka <- matched_patients_dka %>%
   filter(!is.na(dka_within_1y))
 
 glm_dka <- glm(dka_within_1y ~ concordant, data = analysis_edited_dka, family = binomial)
@@ -966,43 +1040,42 @@ combined_outcomes_plot <- (
     plot.tag.position = c(-0.12, 1.1)
   )
 
-pdf("Outputs/04.outcomes_by_concordance.pdf", width = 6, height = 8)
-combined_outcomes_plot &
-  theme(
-    axis.title = element_text(size = 11),
-    axis.text = element_text(size = 11),
-    legend.text = element_text(size = 15),
-    legend.key.size = unit(1.2, "lines"),
-    panel.spacing = unit(1, "lines"),
-    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
-  )
-dev.off()
+ggsave("Outputs/04.outcomes_by_concordance.pdf",
+  combined_outcomes_plot &
+    theme(
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
+      legend.text = element_text(size = 15),
+      legend.key.size = unit(1.2, "lines"),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 6,
+  height = 8
+)
 
-
-pdf("Outputs/04.figure_3.pdf", width = 6, height = 8)
-combined_outcomes_plot &
-  theme(
-    axis.title = element_text(size = 11),
-    axis.text = element_text(size = 11),
-    legend.text = element_text(size = 15),
-    legend.key.size = unit(1.2, "lines"),
-    panel.spacing = unit(1, "lines"),
-    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
-  )
-dev.off()
+ggsave("Outputs/04.figure_3.pdf",
+  combined_outcomes_plot &
+    theme(
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
+      legend.text = element_text(size = 15),
+      legend.key.size = unit(1.2, "lines"),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 6,
+  height = 8
+)
 
 
 # Outcomes by concordance - target HbA1c <64 mmol/mol (8%) #########################################
 # Same figure as 04.outcomes_by_concordance.pdf, but the target panel uses an 8% (<64 mmol/mol)
 # threshold instead of 7% (<53 mmol/mol). The HbA1c response / weight / SBP panels are unchanged.
 
-## Target HbA1c < 8% (<64 mmol/mol) by concordance (logistic regression adjusted by baseline)
-analysis_edited_target_8 <- analysis_primaryoutcome %>%
-  cbind(rank1_optimal) %>%
-  mutate(
-    concordant = ifelse(drugclass == pred.rank1_drug_name, "Concordant", "Discordant"),
-    target_hba1c = ifelse(posthba1cfinal < 64, 1, 0)
-  ) %>%
+## Target HbA1c < 8% (<64 mmol/mol) by concordance (logistic regression adjusted by baseline, matched sample)
+analysis_edited_target_8 <- matched_patients_rank1 %>%
+  mutate(target_hba1c = ifelse(posthba1cfinal < 64, 1, 0)) %>%
   filter(!is.na(prehba1c) & !is.na(posthba1cfinal))
 
 glm_target_hba1c_8 <- glm(target_hba1c ~ prehba1c + concordant, data = analysis_edited_target_8, family = binomial)
@@ -1045,14 +1118,16 @@ combined_outcomes_plot_8 <- (
     plot.tag.position = c(-0.12, 1.1)
   )
 
-pdf("Outputs/04.outcomes_by_concordance_target8.pdf", width = 6, height = 8)
-combined_outcomes_plot_8 &
-  theme(
-    axis.title = element_text(size = 11),
-    axis.text = element_text(size = 11),
-    legend.text = element_text(size = 15),
-    legend.key.size = unit(1.2, "lines"),
-    panel.spacing = unit(1, "lines"),
-    plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
-  )
-dev.off()
+ggsave("Outputs/04.outcomes_by_concordance_target8.pdf",
+  combined_outcomes_plot_8 &
+    theme(
+      axis.title = element_text(size = 11),
+      axis.text = element_text(size = 11),
+      legend.text = element_text(size = 15),
+      legend.key.size = unit(1.2, "lines"),
+      panel.spacing = unit(1, "lines"),
+      plot.margin = margin(16.5, 16.5, 16.5, 16.5, unit = "pt")
+    ),
+  width = 6,
+  height = 8
+)
