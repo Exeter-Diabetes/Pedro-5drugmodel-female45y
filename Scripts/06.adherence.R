@@ -568,77 +568,52 @@ analysis_primaryoutcome_mpr %>%
 analysis_mpr_low <- analysis_primaryoutcome_mpr %>%
   filter(MPR_adj_cat_simple == "<=80%")
 
-overall_benefit_calibration_mpr_low_summary <- cateval::compute_overall_benefit_performance(
+matched_mpr_low <- cateval::match_benefit_pairs(
   data = analysis_mpr_low %>% mutate(hba1c_group = ntile(prehba1c, 20)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
+  match.exact = c("hba1c_group"),
+  symmetric = FALSE
 )
 
-overall_benefit_calibration_mpr_low <- cateval::compute_overall_benefit(
-  data = analysis_mpr_low %>% mutate(hba1c_group = ntile(prehba1c, 20)),
-  drug_var = "drugclass",
-  outcome_var = "posthba1cfinal",
-  cal_groups = 10,
-  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
-  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
-)
+overall_benefit_calibration_mpr_low_summary <- cateval::benefit_calibration(matched_mpr_low$concordant)
 
-overall_benefit_calibration_mpr_low_estimate <- cateval::compute_overall_benefit(
-  data = analysis_mpr_low %>% mutate(hba1c_group = ntile(prehba1c, 20)),
-  drug_var = "drugclass",
-  outcome_var = "posthba1cfinal",
-  cal_groups = 1,
-  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
-  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
-)
+overall_benefit_calibration_mpr_low <- cateval::benefit_deciles(matched_mpr_low$concordant, cal_groups = 10)
+
+overall_benefit_calibration_mpr_low_estimate <- cateval::benefit_overall(matched_mpr_low$concordant)
 
 print("MPR <=80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_low_estimate)
-#       mean     coef coef_low coef_high n_groups   n
-# 1 5.981523 4.832891 3.121796  6.543985        1 593
-### MPR >80% ----
+### MPR <80% ----
+#   observed lower.ci upper.ci   n
+# 1 4.812068 3.095311 6.528825 599
 
 analysis_mpr_high <- analysis_primaryoutcome_mpr %>%
   filter(MPR_adj_cat_simple == ">80%")
 
-overall_benefit_calibration_mpr_high_summary <- cateval::compute_overall_benefit_performance(
+matched_mpr_high <- cateval::match_benefit_pairs(
   data = analysis_mpr_high %>% mutate(hba1c_group = ntile(prehba1c, 20)),
   drug_var = "drugclass",
   outcome_var = "posthba1cfinal",
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
+  match.exact = c("hba1c_group"),
+  symmetric = FALSE
 )
 
-overall_benefit_calibration_mpr_high <- cateval::compute_overall_benefit(
-  data = analysis_mpr_high %>% mutate(hba1c_group = ntile(prehba1c, 20)),
-  drug_var = "drugclass",
-  outcome_var = "posthba1cfinal",
-  cal_groups = 10,
-  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
-  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
-)
+overall_benefit_calibration_mpr_high_summary <- cateval::benefit_calibration(matched_mpr_high$concordant)
 
-overall_benefit_calibration_mpr_high_estimate <- cateval::compute_overall_benefit(
-  data = analysis_mpr_high %>% mutate(hba1c_group = ntile(prehba1c, 20)),
-  drug_var = "drugclass",
-  outcome_var = "posthba1cfinal",
-  cal_groups = 1,
-  pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
-  matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
-  match.exact = c("hba1c_group")
-)
+overall_benefit_calibration_mpr_high <- cateval::benefit_deciles(matched_mpr_high$concordant, cal_groups = 10)
+
+overall_benefit_calibration_mpr_high_estimate <- cateval::benefit_overall(matched_mpr_high$concordant)
 
 print("MPR >80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_high_estimate)
-#       mean     coef coef_low coef_high n_groups    n
-# 1 6.355921 7.758394  6.79777  8.719018        1 1635
+### MPR >80% ----
+#   observed lower.ci upper.ci    n
+# 1 7.848596 6.866012 8.831181 1629
 
 ## Pairwise calibration by MPR category ----
 
@@ -680,7 +655,7 @@ drug_names <- c(
 ### Overall calibration plots ----
 
 plot_calibration_mpr_low <- overall_benefit_calibration_mpr_low %>%
-  ggplot(aes(x = mean, y = coef, ymin = coef_low, ymax = coef_high)) +
+  ggplot(aes(x = pred.benefit, y = obs.benefit, ymin = lower.ci, ymax = upper.ci)) +
   geom_vline(aes(xintercept = 0), colour = "black", linetype = "dashed") +
   geom_hline(aes(yintercept = 0), colour = "black", linetype = "dashed") +
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
@@ -690,8 +665,8 @@ plot_calibration_mpr_low <- overall_benefit_calibration_mpr_low %>%
   scale_x_continuous(breaks = scales::breaks_width(2)) +
   scale_y_continuous(breaks = scales::breaks_width(2)) +
   coord_equal(
-    xlim = range(c(overall_benefit_calibration_mpr_low$mean, overall_benefit_calibration_mpr_low$coef_low, overall_benefit_calibration_mpr_low$coef_high, 0), na.rm = TRUE),
-    ylim = range(c(overall_benefit_calibration_mpr_low$mean, overall_benefit_calibration_mpr_low$coef_low, overall_benefit_calibration_mpr_low$coef_high, 0), na.rm = TRUE),
+    xlim = range(c(overall_benefit_calibration_mpr_low$pred.benefit, overall_benefit_calibration_mpr_low$lower.ci, overall_benefit_calibration_mpr_low$upper.ci, 0), na.rm = TRUE),
+    ylim = range(c(overall_benefit_calibration_mpr_low$pred.benefit, overall_benefit_calibration_mpr_low$lower.ci, overall_benefit_calibration_mpr_low$upper.ci, 0), na.rm = TRUE),
     expand = FALSE
   ) +
   theme_minimal() +
@@ -702,7 +677,7 @@ plot_calibration_mpr_low <- overall_benefit_calibration_mpr_low %>%
   )
 
 plot_calibration_mpr_high <- overall_benefit_calibration_mpr_high %>%
-  ggplot(aes(x = mean, y = coef, ymin = coef_low, ymax = coef_high)) +
+  ggplot(aes(x = pred.benefit, y = obs.benefit, ymin = lower.ci, ymax = upper.ci)) +
   geom_vline(aes(xintercept = 0), colour = "black", linetype = "dashed") +
   geom_hline(aes(yintercept = 0), colour = "black", linetype = "dashed") +
   geom_abline(aes(intercept = 0, slope = 1), colour = "red") +
@@ -712,8 +687,8 @@ plot_calibration_mpr_high <- overall_benefit_calibration_mpr_high %>%
   scale_x_continuous(breaks = scales::breaks_width(2)) +
   scale_y_continuous(breaks = scales::breaks_width(2)) +
   coord_equal(
-    xlim = range(c(overall_benefit_calibration_mpr_high$mean, overall_benefit_calibration_mpr_high$coef_low, overall_benefit_calibration_mpr_high$coef_high, 0), na.rm = TRUE),
-    ylim = range(c(overall_benefit_calibration_mpr_high$mean, overall_benefit_calibration_mpr_high$coef_low, overall_benefit_calibration_mpr_high$coef_high, 0), na.rm = TRUE),
+    xlim = range(c(overall_benefit_calibration_mpr_high$pred.benefit, overall_benefit_calibration_mpr_high$lower.ci, overall_benefit_calibration_mpr_high$upper.ci, 0), na.rm = TRUE),
+    ylim = range(c(overall_benefit_calibration_mpr_high$pred.benefit, overall_benefit_calibration_mpr_high$lower.ci, overall_benefit_calibration_mpr_high$upper.ci, 0), na.rm = TRUE),
     expand = FALSE
   ) +
   theme_minimal() +
@@ -975,9 +950,10 @@ mpr_summary_overall <- dataset_with_MPR %>%
 
 print("Overall MPR Summary:")
 print(mpr_summary_overall)
-# 1   Overall 13032 98.96262 72.06981         3301       25.32996         9731
+#   drugclass     n mean_mpr   sd_mpr n_mpr_less80 pct_mpr_less80 n_mpr_80plus
+# 1   Overall 13032 98.96262 72.06981         3338       25.61387         9694
 #   pct_mpr_80plus
-# 1       74.67004
+# 1       74.38613
 
 ## Combined MPR summary table ----
 
@@ -1020,11 +996,11 @@ print("Coefficient for MPR >80% vs <=80% on HbA1c Response by Drug:")
 print(mpr_coefficients_by_drug)
 #   drugclass     n n_mpr_less80 n_mpr_80plus coefficient    se ci_low ci_high
 #   <chr>     <int>        <int>        <int>       <dbl> <dbl>  <dbl>   <dbl>
-# 1 DPP4       3785          766         3019       -3.86 0.605  -5.04   -2.67
-# 2 GLP1       1193          453          740       -5.83 0.965  -7.73   -3.94
-# 3 SGLT2      3280          844         2436       -5.32 0.500  -6.30   -4.34
-# 4 SU         3925         1049         2876       -4.09 0.533  -5.14   -3.05
-# 5 TZD         849          189          660       -8.58 1.24  -11.0    -6.15
+# 1 DPP4       3785          776         3009       -3.91 0.602  -5.09   -2.73
+# 2 GLP1       1193          455          738       -5.73 0.965  -7.62   -3.84
+# 3 SGLT2      3280          858         2422       -5.36 0.498  -6.33   -4.38
+# 4 SU         3925         1058         2867       -4.16 0.531  -5.20   -3.12
+# 5 TZD         849          191          658       -8.49 1.24  -10.9    -6.06
 
 ## Overall coefficient for MPR effect ----
 
@@ -1044,10 +1020,10 @@ mpr_coefficient_overall <- data.frame(
 
 print("Overall Coefficient for MPR >80% vs <=80% on HbA1c Response:")
 print(mpr_coefficient_overall)
-#                         drugclass     n n_mpr_less80 n_mpr_80plus coefficient
-# MPR_adj_cat_simple>80%   Overall 13032         3301         9731   -4.405491
-#                                se    ci_low   ci_high      p_value
-# MPR_adj_cat_simple>80% 0.2987295 -4.991001 -3.819981 7.907793e-49
+#                        drugclass     n n_mpr_less80 n_mpr_80plus coefficient
+# MPR_adj_cat_simple>80%   Overall 13032         3338         9694   -4.430868
+#                               se    ci_low ci_high      p_value
+# MPR_adj_cat_simple>80% 0.2975862 -5.014137 -3.8476 9.901813e-50
 
 ## Combined coefficients table ----
 
