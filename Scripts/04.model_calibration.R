@@ -224,12 +224,13 @@ matched_rank1 <- cateval::match_benefit_pairs(
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
   match.exact = c("hba1c_group"),
-  symmetric = FALSE
+  symmetric = FALSE,
+  seed = 19840503
 )
 
-overall_benefit_calibration_rank1_summary <- cateval::benefit_calibration(matched_rank1$concordant)
+overall_benefit_calibration_rank1_summary <- cateval::benefit_citl_slope(matched_rank1$concordant)
 
-overall_benefit_calibration_rank1 <- cateval::benefit_deciles(matched_rank1$concordant, cal_groups = 10)
+overall_benefit_calibration_rank1 <- cateval::benefit_by_group(matched_rank1$concordant, cal_groups = 10)
 
 overall_benefit_calibration_rank1_estimate_value <- cateval::benefit_overall(matched_rank1$concordant)
 
@@ -237,7 +238,7 @@ overall_benefit_calibration_rank1_estimate_value <- cateval::benefit_overall(mat
 
 # Unified validation ########################################
 
-unified_analysis_adj <- cateval::unified_validation(
+unified_analysis_adj <- cateval::pairwise_calibration(
   data = analysis_primaryoutcome, 
   drug_var = "drugclass",
   drugs = c("SGLT2", "GLP1", "TZD", "SU", "DPP4"),
@@ -530,7 +531,7 @@ plot_tol3_optimal <- tolerance3_optimal %>%
     pred.within_3_of_best_drug_name = str_replace_all(pred.within_3_of_best_drug_name, drug_names)
   ) %>%
   unlist() %>%
-  cateval::optimal_drug_comparison_plot(groups = groups)
+  cateval::plot_optimal_drugs(groups = groups)
 
 # render HbA1c with a subscript "1c" in the right-hand subplot title
 plot_tol3_optimal[[2]] <- plot_tol3_optimal[[2]] +
@@ -672,7 +673,8 @@ build_matched_outcome <- function(data, outcome_var) {
     pred_cols = rank1_pred_cols,
     matching_var = rank1_matching_var,
     match.exact = c("hba1c_group"),
-    symmetric = FALSE
+    symmetric = FALSE,
+    seed = 19840503
   )
   attach_matched_patients(matched$concordant, data, rank1_matching_var)
 }

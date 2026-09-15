@@ -575,12 +575,13 @@ matched_mpr_low <- cateval::match_benefit_pairs(
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
   match.exact = c("hba1c_group"),
-  symmetric = FALSE
+  symmetric = FALSE,
+  seed = 19840503
 )
 
-overall_benefit_calibration_mpr_low_summary <- cateval::benefit_calibration(matched_mpr_low$concordant)
+overall_benefit_calibration_mpr_low_summary <- cateval::benefit_citl_slope(matched_mpr_low$concordant)
 
-overall_benefit_calibration_mpr_low <- cateval::benefit_deciles(matched_mpr_low$concordant, cal_groups = 10)
+overall_benefit_calibration_mpr_low <- cateval::benefit_by_group(matched_mpr_low$concordant, cal_groups = 10)
 
 overall_benefit_calibration_mpr_low_estimate <- cateval::benefit_overall(matched_mpr_low$concordant)
 
@@ -600,12 +601,13 @@ matched_mpr_high <- cateval::match_benefit_pairs(
   pred_cols = paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD")),
   matching_var = c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline"),
   match.exact = c("hba1c_group"),
-  symmetric = FALSE
+  symmetric = FALSE,
+  seed = 19840503
 )
 
-overall_benefit_calibration_mpr_high_summary <- cateval::benefit_calibration(matched_mpr_high$concordant)
+overall_benefit_calibration_mpr_high_summary <- cateval::benefit_citl_slope(matched_mpr_high$concordant)
 
-overall_benefit_calibration_mpr_high <- cateval::benefit_deciles(matched_mpr_high$concordant, cal_groups = 10)
+overall_benefit_calibration_mpr_high <- cateval::benefit_by_group(matched_mpr_high$concordant, cal_groups = 10)
 
 overall_benefit_calibration_mpr_high_estimate <- cateval::benefit_overall(matched_mpr_high$concordant)
 
@@ -619,7 +621,7 @@ print(overall_benefit_calibration_mpr_high_estimate)
 
 ### MPR <=80% ----
 
-unified_analysis_mpr_low <- cateval::unified_validation(
+unified_analysis_mpr_low <- cateval::pairwise_calibration(
   data = analysis_mpr_low, 
   drug_var = "drugclass",
   drugs = c("SGLT2", "GLP1", "TZD", "SU", "DPP4"),
@@ -631,7 +633,7 @@ unified_analysis_mpr_low <- cateval::unified_validation(
 
 ### MPR >80% ----
 
-unified_analysis_mpr_high <- cateval::unified_validation(
+unified_analysis_mpr_high <- cateval::pairwise_calibration(
   data = analysis_mpr_high, 
   drug_var = "drugclass",
   drugs = c("SGLT2", "GLP1", "TZD", "SU", "DPP4"),
