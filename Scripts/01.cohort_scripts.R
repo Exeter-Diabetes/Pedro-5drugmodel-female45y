@@ -42,6 +42,16 @@ is.integer64 <- function(x){
   class(x)=="integer64"
 }
 
+# sequential flow counts (written to Outputs/01.flow_counts.csv at the end)
+flow <- list()
+flow_add <- function(data, cohort, step) {
+  n <- data %>% summarise(initiations = n(), women = n_distinct(patid)) %>% collect()
+  flow[[length(flow) + 1]] <<- tibble(cohort = cohort, step = step,
+                                      initiations = as.numeric(n$initiations),
+                                      women = as.numeric(n$women),
+                                      pct_of_final = NA_real_)
+}
+
 # Flow diagram: inclusion/exclusions ----
 analysis = cprd$analysis("pedro_mm")
 ## Datasets
@@ -49,15 +59,27 @@ analysis = cprd$analysis("pedro_mm")
 #:-- Overall dataset
 
 # women starting any drug of the five drug classes
+flow_add(t2d_1stinstance, "Main", "All first-instance initiations")
+
 analysis_females45y <- t2d_1stinstance %>%
   # access whether we have data on them
-  mutate(t2dmduration = datediff(dstartdate, dm_diag_date_all)/365.25) %>%
-  filter(!is.na(t2dmduration)) %>%
+  mutate(t2dmduration = datediff(dstartdate, dm_diag_date_all)/365.25)
+analysis_females45y <- analysis_females45y %>%
+  filter(!is.na(t2dmduration))
+flow_add(analysis_females45y, "Main", "Excl. missing diagnosis date")
+analysis_females45y <- analysis_females45y %>%
   # mininum criteria
-  filter(drug_class %in% c("DPP4", "GLP1", "SGLT2", "SU", "TZD")) %>%
-  filter(gender == 2) %>%
-  filter(dstartdate_age >= 18 & dstartdate_age < 45) %>%
+  filter(drug_class %in% c("DPP4", "GLP1", "SGLT2", "SU", "TZD"))
+flow_add(analysis_females45y, "Main", "Five drug classes")
+analysis_females45y <- analysis_females45y %>%
+  filter(gender == 2)
+flow_add(analysis_females45y, "Main", "Women")
+analysis_females45y <- analysis_females45y %>%
+  filter(dstartdate_age >= 18 & dstartdate_age < 45)
+flow_add(analysis_females45y, "Main", "Age 18 to <45")
+analysis_females45y <- analysis_females45y %>%
   filter(dstartdate >= as.Date("2004-01-01"))
+flow_add(analysis_females45y, "Main", "Start from 2004")
 
 ## drug initiations
 count(analysis_females45y) %>% print()
@@ -78,11 +100,16 @@ analysis_females45y <- analysis_females45y %>%
   ## Exclusions based on type of drugsubstance: 
   ### SU - non-gliclazide
   filter(!drug_substance %in% c("Tolbutamide", "Glibenclamide", "Glimepiride", "Chlorpropamide", 
-                                "Glipizide", "Gliquidone", "Tolazamide", "Glymidine")) %>%
+                                "Glipizide", "Gliquidone", "Tolazamide", "Glymidine"))
+flow_add(analysis_females45y, "Main", "Excl. non-gliclazide SU")
+analysis_females45y <- analysis_females45y %>%
   ### TZD - rosiglitazone
-  filter(!drug_substance %in% c("Rosiglitazone", "Troglitazone")) %>%
+  filter(!drug_substance %in% c("Rosiglitazone", "Troglitazone"))
+flow_add(analysis_females45y, "Main", "Excl. rosiglitazone/troglitazone")
+analysis_females45y <- analysis_females45y %>%
   ### GLP1-RA - lixisenatide, exenatide slow-release, Low-dose semaglutide, Oral semaglutide, Semaglutide, dose unclear, High-dose semaglutide
   filter(!drug_substance %in% c("Lixisenatide", "Exenatide prolonged-release", "Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear", "High-dose semaglutide"))
+flow_add(analysis_females45y, "Main", "Excl. lixisenatide, exenatide prolonged-release, semaglutide")
 
 ## numbers after drug subtype exclusions
 analysis_females45y %>%
@@ -108,9 +135,14 @@ analysis_females45y <- analysis_females45y %>%
   ### Currently treated with insulin
   ### Initiating as first-line therapy
   ### End-stage kidney disease
-  filter(is.na(INS) | INS != 1) %>%
-  filter(drugline_all != 1) %>%
+  filter(is.na(INS) | INS != 1)
+flow_add(analysis_females45y, "Main", "Excl. insulin co-treatment")
+analysis_females45y <- analysis_females45y %>%
+  filter(drugline_all != 1)
+flow_add(analysis_females45y, "Main", "Excl. first-line therapy")
+analysis_females45y <- analysis_females45y %>%
   filter(is.na(preckdstage) | !(preckdstage %in% c("stage_5")))
+flow_add(analysis_females45y, "Main", "Excl. end-stage kidney disease")
 
 ## drug initiations
 count(analysis_females45y) %>% print()
@@ -139,17 +171,40 @@ analysis_females45y <- analysis_females45y %>%
   ### Start within 61 days since last therapy
   ### missing HbA1c
   ### baseline HbA1c<53
-  ### baseline HbA1c>120
-  filter(multi_drug_start_class == 0) %>%
-  filter(timeprevcombo_class >= 61) %>%
-  filter(!is.na(prehba1c)) %>%
-  filter(prehba1c >= 53) %>%
+  ### baseline HbA1c>110
+  filter(multi_drug_start_class == 0)
+flow_add(analysis_females45y, "Main", "Excl. multiple starts same day")
+analysis_females45y <- analysis_females45y %>%
+  filter(timeprevcombo_class >= 61)
+flow_add(analysis_females45y, "Main", "Excl. start <61 days since last therapy")
+analysis_females45y <- analysis_females45y %>%
+  filter(!is.na(prehba1c))
+flow_add(analysis_females45y, "Main", "Excl. missing baseline HbA1c")
+analysis_females45y <- analysis_females45y %>%
+  filter(prehba1c >= 53)
+flow_add(analysis_females45y, "Main", "Excl. baseline HbA1c <53")
+analysis_females45y <- analysis_females45y %>%
   filter(prehba1c <= 110)
+flow_add(analysis_females45y, "Main", "Excl. baseline HbA1c >110")
 
 
 # Final cohort
 analysis_females45y <- analysis_females45y %>%
   analysis$cached("analysis_female45y", indexes=c("patid", "dstartdate", "drug_substance"))
+
+## final counts
+flow_add(analysis_females45y, "Main", "Final cohort")
+count(analysis_females45y) %>% print()
+analysis_females45y %>% distinct(patid) %>% count() %>% print()
+# age at diagnosis >=40 (not a filter)
+age40 <- analysis_females45y %>%
+  filter(dstartdate_age - t2dmduration >= 40) %>%
+  summarise(initiations = n(), women = n_distinct(patid)) %>%
+  collect()
+flow[[length(flow) + 1]] <- tibble(cohort = "Main", step = "Age at diagnosis >=40 (not a filter)",
+                                   initiations = as.numeric(age40$initiations),
+                                   women = as.numeric(age40$women),
+                                   pct_of_final = 100 * as.numeric(age40$initiations) / flow[[length(flow)]]$initiations)
 
 
 
@@ -157,18 +212,30 @@ analysis_females45y <- analysis_females45y %>%
 
 
 # women starting any drug of the five drug classes
+flow_add(t2d_1stinstance, "Semaglutide", "All first-instance initiations")
 analysis_females45y_semaglutide <- t2d_1stinstance %>%
   # access whether we have data on them
-  mutate(t2dmduration = datediff(dstartdate, dm_diag_date_all)/365.25) %>%
-  filter(!is.na(t2dmduration)) %>%
+  mutate(t2dmduration = datediff(dstartdate, dm_diag_date_all)/365.25)
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(!is.na(t2dmduration))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. missing diagnosis date")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   # mininum criteria
-  filter(drug_class %in% c("GLP1")) %>%
+  filter(drug_class %in% c("GLP1"))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "GLP-1RA")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ### GLP1-RA - Low-dose semaglutide, Oral semaglutide, Semaglutide, dose unclear, High-dose semaglutide
-  filter(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear", "High-dose semaglutide")) %>%
-
-  filter(gender == 2) %>%
-  filter(dstartdate_age >= 18 & dstartdate_age < 45) %>%
+  filter(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide", "Semaglutide, dose unclear", "High-dose semaglutide"))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Semaglutide (any dose/form)")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(gender == 2)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Women")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(dstartdate_age >= 18 & dstartdate_age < 45)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Age 18 to <45")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   filter(dstartdate >= as.Date("2004-01-01"))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Start from 2004")
 
 ## drug initiations
 count(analysis_females45y_semaglutide) %>% print()
@@ -189,6 +256,7 @@ analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ## Exclusions based on type of drugsubstance: 
   ### GLP1-RA - Low-dose semaglutide, Oral semaglutide, Semaglutide, dose unclear, High-dose semaglutide
   filter(drug_substance %in% c("Low-dose semaglutide", "Oral semaglutide"))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. semaglutide dose unclear/high-dose")
 
 ## numbers after drug subtype exclusions
 analysis_females45y_semaglutide %>%
@@ -214,9 +282,14 @@ analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ### Currently treated with insulin
   ### Initiating as first-line therapy
   ### End-stage kidney disease
-  filter(is.na(INS) | INS != 1) %>%
-  filter(drugline_all != 1) %>%
+  filter(is.na(INS) | INS != 1)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. insulin co-treatment")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(drugline_all != 1)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. first-line therapy")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   filter(is.na(preckdstage) | !(preckdstage %in% c("stage_5")))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. end-stage kidney disease")
 
 ## drug initiations
 count(analysis_females45y_semaglutide) %>% print()
@@ -244,15 +317,40 @@ analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   ### Start within 61 days since last therapy
   ### missing HbA1c
   ### baseline HbA1c<53
-  ### baseline HbA1c>120
-  filter(multi_drug_start_class == 0) %>%
-  filter(timeprevcombo_class >= 61) %>%
-  filter(!is.na(prehba1c)) %>%
-  filter(prehba1c >= 53) %>%
+  ### baseline HbA1c>110
+  filter(multi_drug_start_class == 0)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. multiple starts same day")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(timeprevcombo_class >= 61)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. start <61 days since last therapy")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(!is.na(prehba1c))
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. missing baseline HbA1c")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
+  filter(prehba1c >= 53)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. baseline HbA1c <53")
+analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   filter(prehba1c <= 110)
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Excl. baseline HbA1c >110")
 
 
 # Final cohort
 analysis_females45y_semaglutide <- analysis_females45y_semaglutide %>%
   analysis$cached("analysis_female45y_semaglutide", indexes=c("patid", "dstartdate", "drug_substance"))
 
+## final counts
+flow_add(analysis_females45y_semaglutide, "Semaglutide", "Final cohort")
+count(analysis_females45y_semaglutide) %>% print()
+analysis_females45y_semaglutide %>% distinct(patid) %>% count() %>% print()
+# age at diagnosis >=40 (not a filter)
+age40 <- analysis_females45y_semaglutide %>%
+  filter(dstartdate_age - t2dmduration >= 40) %>%
+  summarise(initiations = n(), women = n_distinct(patid)) %>%
+  collect()
+flow[[length(flow) + 1]] <- tibble(cohort = "Semaglutide", step = "Age at diagnosis >=40 (not a filter)",
+                                   initiations = as.numeric(age40$initiations),
+                                   women = as.numeric(age40$women),
+                                   pct_of_final = 100 * as.numeric(age40$initiations) / flow[[length(flow)]]$initiations)
+
+# Flow counts csv
+bind_rows(flow) %>% write.csv("Outputs/01.flow_counts.csv", row.names = FALSE)

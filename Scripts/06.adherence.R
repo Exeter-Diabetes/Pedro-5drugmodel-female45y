@@ -180,16 +180,20 @@ analysis_primaryoutcome <- analysis_primaryoutcome %>%
   )
 
 # number of patients
-nrow(analysis_primaryoutcome)
-length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+cat("Initiations with outcome HbA1c:", nrow(analysis_primaryoutcome), "
+")
+cat("Women with outcome HbA1c:", length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist())), "
+")
 
 analysis_glp1 <- analysis_primaryoutcome %>%
     filter(drugclass == "GLP1") %>%
     filter(!str_detect(tolower(drug_substance), "semaglutide"))
 
 # number of patients
-nrow(analysis_glp1)
-length(unique(analysis_glp1 %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+cat("Older GLP-1RA initiations with outcome HbA1c:", nrow(analysis_glp1), "
+")
+cat("Older GLP-1RA women with outcome HbA1c:", length(unique(analysis_glp1 %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist())), "
+")
 
 
 ## Investigating descrepancy between observed and predicted HbA1c in GLP1 group
@@ -588,8 +592,6 @@ overall_benefit_calibration_mpr_low_estimate <- cateval::benefit_overall(matched
 print("MPR <=80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_low_estimate)
 ### MPR <80% ----
-#   observed lower.ci upper.ci   n
-# 1 4.812068 3.095311 6.528825 599
 
 analysis_mpr_high <- analysis_primaryoutcome_mpr %>%
   filter(MPR_adj_cat_simple == ">80%")
@@ -614,8 +616,22 @@ overall_benefit_calibration_mpr_high_estimate <- cateval::benefit_overall(matche
 print("MPR >80% Overall Benefit:")
 print(overall_benefit_calibration_mpr_high_estimate)
 ### MPR >80% ----
-#   observed lower.ci upper.ci    n
-# 1 7.848596 6.866012 8.831181 1629
+
+# Overall benefit by MPR category
+bind_rows(
+  bind_rows(
+    overall_benefit_calibration_mpr_low_estimate %>%
+      transmute(metric = "overall_observed_benefit", estimate = observed, lower.ci, upper.ci, n),
+    overall_benefit_calibration_mpr_low_summary
+  ) %>% mutate(mpr_category = "<=80%"),
+  bind_rows(
+    overall_benefit_calibration_mpr_high_estimate %>%
+      transmute(metric = "overall_observed_benefit", estimate = observed, lower.ci, upper.ci, n),
+    overall_benefit_calibration_mpr_high_summary
+  ) %>% mutate(mpr_category = ">80%")
+) %>%
+  select(mpr_category, everything()) %>%
+  write.csv("Outputs/06.overall_benefit_by_mpr.csv", row.names = FALSE)
 
 ## Pairwise calibration by MPR category ----
 
@@ -643,6 +659,14 @@ unified_analysis_mpr_high <- cateval::pairwise_calibration(
   adjustment_var = c("t2dmduration", "prebmi", "prehba1c", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline")
 )
 
+# N per drug pair and number of calibration groups by MPR category
+bind_rows(
+  unified_analysis_mpr_low %>% mutate(mpr_category = "<=80%"),
+  unified_analysis_mpr_high %>% mutate(mpr_category = ">80%")
+) %>%
+  select(mpr_category, everything()) %>%
+  write.csv("Outputs/06.pairwise_n_by_mpr.csv", row.names = FALSE)
+
 
 ## Calibration plots by MPR category ----
 
@@ -667,8 +691,8 @@ plot_calibration_mpr_low <- overall_benefit_calibration_mpr_low %>%
   scale_x_continuous(breaks = scales::breaks_width(2)) +
   scale_y_continuous(breaks = scales::breaks_width(2)) +
   coord_equal(
-    xlim = range(c(overall_benefit_calibration_mpr_low$pred.benefit, overall_benefit_calibration_mpr_low$lower.ci, overall_benefit_calibration_mpr_low$upper.ci, 0), na.rm = TRUE),
-    ylim = range(c(overall_benefit_calibration_mpr_low$pred.benefit, overall_benefit_calibration_mpr_low$lower.ci, overall_benefit_calibration_mpr_low$upper.ci, 0), na.rm = TRUE),
+    xlim = range(c(overall_benefit_calibration_mpr_low$pred.benefit, overall_benefit_calibration_mpr_low$lower.ci, overall_benefit_calibration_mpr_low$upper.ci, 0), na.rm = TRUE) + c(-1, 1),
+    ylim = range(c(overall_benefit_calibration_mpr_low$pred.benefit, overall_benefit_calibration_mpr_low$lower.ci, overall_benefit_calibration_mpr_low$upper.ci, 0), na.rm = TRUE) + c(-1, 1),
     expand = FALSE
   ) +
   theme_minimal() +
@@ -689,8 +713,8 @@ plot_calibration_mpr_high <- overall_benefit_calibration_mpr_high %>%
   scale_x_continuous(breaks = scales::breaks_width(2)) +
   scale_y_continuous(breaks = scales::breaks_width(2)) +
   coord_equal(
-    xlim = range(c(overall_benefit_calibration_mpr_high$pred.benefit, overall_benefit_calibration_mpr_high$lower.ci, overall_benefit_calibration_mpr_high$upper.ci, 0), na.rm = TRUE),
-    ylim = range(c(overall_benefit_calibration_mpr_high$pred.benefit, overall_benefit_calibration_mpr_high$lower.ci, overall_benefit_calibration_mpr_high$upper.ci, 0), na.rm = TRUE),
+    xlim = range(c(overall_benefit_calibration_mpr_high$pred.benefit, overall_benefit_calibration_mpr_high$lower.ci, overall_benefit_calibration_mpr_high$upper.ci, 0), na.rm = TRUE) + c(-1, 1),
+    ylim = range(c(overall_benefit_calibration_mpr_high$pred.benefit, overall_benefit_calibration_mpr_high$lower.ci, overall_benefit_calibration_mpr_high$upper.ci, 0), na.rm = TRUE) + c(-1, 1),
     expand = FALSE
   ) +
   theme_minimal() +
@@ -927,13 +951,6 @@ mpr_summary_by_drug <- dataset_with_MPR %>%
 
 print("MPR Summary by Drug Class:")
 print(mpr_summary_by_drug)
-#   drugclass     n mean_mpr sd_mpr n_mpr_less80 pct_mpr_less80 n_mpr_80plus
-#   <chr>     <int>    <dbl>  <dbl>        <int>          <dbl>        <int>
-# 1 DPP4       3785    101.    33.5          766           20.2         3019
-# 2 GLP1       1193     83.9   49.7          453           38.0          740
-# 3 SGLT2      3280     96.6   38.0          844           25.7         2436
-# 4 SU         3925    103.   116.          1049           26.7         2876
-# 5 TZD         849    101.    51.4          189           22.3          660
 
 ## Overall MPR summary ----
 
@@ -952,10 +969,6 @@ mpr_summary_overall <- dataset_with_MPR %>%
 
 print("Overall MPR Summary:")
 print(mpr_summary_overall)
-#   drugclass     n mean_mpr   sd_mpr n_mpr_less80 pct_mpr_less80 n_mpr_80plus
-# 1   Overall 13032 98.96262 72.06981         3338       25.61387         9694
-#   pct_mpr_80plus
-# 1       74.38613
 
 ## Combined MPR summary table ----
 

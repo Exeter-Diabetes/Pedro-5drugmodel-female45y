@@ -78,8 +78,8 @@ analysis_female45y_raw <- analysis_female45y_raw %>%
   select(-row)
 
 # final numbers for the secondary dataset
-nrow(analysis_female45y_raw)
-length(unique(analysis_female45y_raw$patid))
+cat("Initiations in cohort:", nrow(analysis_female45y_raw), "\n")
+cat("Women in cohort:", length(unique(analysis_female45y_raw$patid)), "\n")
 
 
 # Pre-processing dataset ########################################
@@ -189,6 +189,7 @@ analysis_imputed <- analysis_dataset_complete %>%
 # Analysis of HbA1c #########################################
 
 ## Number of patients who achieved <58 mmol/mol at 6/12 months
+cat("Achieved <58 mmol/mol at 6/12 months (among those with outcome HbA1c):\n")
 analysis_imputed %>%
   filter(!is.na(posthba1cfinal)) %>%
   summarise(
@@ -197,15 +198,15 @@ analysis_imputed %>%
     percent_achieved = achieved_target / total_patients * 100,
     mean_time_to_achieve = mean(hba1cmonth[posthba1cfinal < 58], na.rm = TRUE),
     median_time_to_achieve = median(hba1cmonth[posthba1cfinal < 58], na.rm = TRUE)
-  ) %>% t()
+  ) %>% t() %>% print()
 
 
 analysis_primaryoutcome <- analysis_imputed %>%
   filter(!is.na(posthba1cfinal))
 
 # number of patients
-nrow(analysis_primaryoutcome)
-length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+cat("Initiations with outcome HbA1c:", nrow(analysis_primaryoutcome), "\n")
+cat("Women with outcome HbA1c:", length(unique(analysis_primaryoutcome %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist())), "\n")
 
 # predictions from the model (already computed on analysis_imputed and carried
 # through the !is.na(posthba1cfinal) filter above)
@@ -234,6 +235,12 @@ overall_benefit_calibration_rank1 <- cateval::benefit_by_group(matched_rank1$con
 
 overall_benefit_calibration_rank1_estimate_value <- cateval::benefit_overall(matched_rank1$concordant)
 
+bind_rows(
+  overall_benefit_calibration_rank1_estimate_value %>%
+    transmute(metric = "overall_observed_benefit", estimate = observed, lower.ci, upper.ci, n),
+  overall_benefit_calibration_rank1_summary
+) %>% write.csv("Outputs/04.overall_benefit.csv", row.names = FALSE)
+
 
 
 # Unified validation ########################################
@@ -247,6 +254,9 @@ unified_analysis_adj <- cateval::pairwise_calibration(
   cal_groups = c(3, 5, 10),
   adjustment_var = c("t2dmduration", "prebmi", "prehba1c", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline")
 )
+
+# N per drug pair and number of calibration groups
+write.csv(unified_analysis_adj, "Outputs/04.pairwise_n.csv", row.names = FALSE)
 
 
 
@@ -531,7 +541,7 @@ plot_tol3_optimal <- tolerance3_optimal %>%
     pred.within_3_of_best_drug_name = str_replace_all(pred.within_3_of_best_drug_name, drug_names)
   ) %>%
   unlist() %>%
-  cateval::plot_optimal_drugs(groups = groups)
+  cateval::plot_optimal_drugs(groups = groups, subtitle = "Drug classes within 3 mmol/mol of the best predicted HbA1c response")
 
 # render HbA1c with a subscript "1c" in the right-hand subplot title
 plot_tol3_optimal[[2]] <- plot_tol3_optimal[[2]] +
@@ -629,10 +639,12 @@ ggsave("Outputs/04.optimal_therapy_rank1.pdf",
 # replacement) to a clinically similar discordant patient, via
 # cateval::match_benefit_pairs(). The HbA1c outcome reuses matched_rank1
 # (built earlier for the overall-benefit calibration, on the HbA1c-eligible
-# population). Weight, SBP, discontinuation and DKA are matched separately,
-# each restricted first to the population with that outcome's own data
-# available (e.g. non-missing preweight & postweightfinal for weight), rather
-# than inheriting the HbA1c cohort's restrictions.
+# population, matched on rank1_matching_var). Weight, SBP, discontinuation and
+# DKA are matched separately, each restricted first to the population with that
+# outcome's own data available (e.g. non-missing preweight & postweightfinal
+# for weight), and matched on other_matching_var, which is rank1_matching_var
+# without hba1cmonth (hba1cmonth is not imputed and is only observed for
+# patients with an outcome HbA1c, so it would restrict these matches to them).
 #
 # match_benefit_pairs() only returns the matching covariates for the
 # concordant (index) patient and no patient identifier, so `pated` is
@@ -642,7 +654,18 @@ ggsave("Outputs/04.optimal_therapy_rank1.pdf",
 # the same discordant patient can appear in more than one pair.
 
 rank1_matching_var <- c("t2dmduration", "prebmi", "agetx", "prealt", "preegfr", "pretotalcholesterol", "prehdl", "hba1cmonth", "smoke", "imd5", "ncurrtx", "drugline")
+other_matching_var <- setdiff(rank1_matching_var, "hba1cmonth")
 rank1_pred_cols <- paste0("pred.", c("DPP4", "GLP1", "SGLT2", "SU", "TZD"))
+
+# Predictions for weight, SBP, discontinuation and DKA: initiations without an
+# outcome HbA1c have no hba1cmonth, so predict at 12 months for them
+analysis_imputed_secondary <- analysis_imputed %>%
+  mutate(hba1cmonth = ifelse(is.na(hba1cmonth), 12, hba1cmonth))
+for (drug in c("DPP4", "GLP1", "SGLT2", "SU", "TZD")) {
+  analysis_imputed_secondary[[paste0("pred.", drug)]] <- predict(m1.5.final, newdata = analysis_imputed_secondary %>% mutate(drugclass = drug))
+}
+cat("Initiations with predictions at 12 months (no outcome HbA1c):", sum(is.na(analysis_imputed$hba1cmonth)), "
+")
 
 # Recover `pated` for both patients of every matched pair and reshape to one
 # row per matched patient (long format).
@@ -671,12 +694,12 @@ build_matched_outcome <- function(data, outcome_var) {
     drug_var = "drugclass",
     outcome_var = outcome_var,
     pred_cols = rank1_pred_cols,
-    matching_var = rank1_matching_var,
+    matching_var = other_matching_var,
     match.exact = c("hba1c_group"),
     symmetric = FALSE,
     seed = 19840503
   )
-  attach_matched_patients(matched$concordant, data, rank1_matching_var)
+  attach_matched_patients(matched$concordant, data, other_matching_var)
 }
 
 matched_patients_rank1 <- attach_matched_patients(
@@ -731,6 +754,19 @@ glm_target_hba1c_swapped <- glm(target_hba1c ~ prehba1c + concordant, data = ana
 
 print(exp(cbind(OR = coef(glm_target_hba1c_swapped), confint(glm_target_hba1c_swapped))))
 
+# crude OR (no baseline HbA1c), concordant vs discordant
+glm_target_hba1c_crude <- glm(target_hba1c ~ concordant, data = analysis_edited_target %>% mutate(concordant = factor(concordant, levels = c("Discordant", "Concordant"))), family = binomial)
+
+target_or <- bind_rows(
+  exp(cbind(OR = coef(glm_target_hba1c_swapped), confint(glm_target_hba1c_swapped)))["concordantConcordant", , drop = FALSE] %>%
+    as.data.frame() %>% mutate(model = "Adjusted for baseline HbA1c"),
+  exp(cbind(OR = coef(glm_target_hba1c_crude), confint(glm_target_hba1c_crude)))["concordantConcordant", , drop = FALSE] %>%
+    as.data.frame() %>% mutate(model = "Crude")
+) %>%
+  transmute(model, comparison = "Concordant vs discordant", OR, ci_low = `2.5 %`, ci_high = `97.5 %`,
+            n = nrow(analysis_edited_target))
+write.csv(target_or, "Outputs/04.target_or.csv", row.names = FALSE)
+
 
 ref_prehba1c_target <- mean(model.frame(glm_target_hba1c)$prehba1c, na.rm = TRUE)
 concordance_levels <- unique(analysis_edited_target$concordant)
@@ -753,7 +789,7 @@ target_hba1c_results <- prediction_grid_target %>%
 # Matched separately from HbA1c: population restricted to patients with a
 # recorded weight change before matching.
 matched_patients_weight <- build_matched_outcome(
-  analysis_imputed %>%
+  analysis_imputed_secondary %>%
     left_join(analysis_additional_outcomes, by = "pated") %>%
     filter(!is.na(preweight) & !is.na(postweightfinal)) %>%
     mutate(hba1c_group = ntile(prehba1c, 20)),
@@ -787,7 +823,7 @@ weight_change_results <- prediction_grid_weight %>%
 # Matched separately from HbA1c: population restricted to patients with a
 # recorded SBP change before matching.
 matched_patients_sbp <- build_matched_outcome(
-  analysis_imputed %>%
+  analysis_imputed_secondary %>%
     left_join(analysis_additional_outcomes, by = "pated") %>%
     filter(!is.na(presbp) & !is.na(postsbpfinal)) %>%
     mutate(hba1c_group = ntile(prehba1c, 20)),
@@ -821,7 +857,7 @@ sbp_change_results <- prediction_grid_sbp %>%
 # Matched separately from HbA1c: population restricted to patients with
 # recorded 3-month discontinuation status before matching.
 matched_patients_discontinuation <- build_matched_outcome(
-  analysis_imputed %>%
+  analysis_imputed_secondary %>%
     left_join(analysis_additional_outcomes, by = "pated") %>%
     filter(!is.na(stopdrug_3m_3mFU)) %>%
     mutate(hba1c_group = ntile(prehba1c, 20)),
@@ -853,7 +889,7 @@ discontinuation_results <- prediction_grid_discontinuation %>%
 # Matched separately from HbA1c: population restricted to patients with
 # recorded 1-year DKA status before matching.
 matched_patients_dka <- build_matched_outcome(
-  analysis_imputed %>%
+  analysis_imputed_secondary %>%
     left_join(analysis_additional_outcomes, by = "pated") %>%
     filter(!is.na(dka_within_1y)) %>%
     mutate(hba1c_group = ntile(prehba1c, 20)),
@@ -950,6 +986,10 @@ outcomes_table <- bind_rows(
   build_outcome_section("HbA1c change (mmol/mol)", hba1c_change_results, n_hba1c),
   build_outcome_section("HbA1c change (%)", hba1c_change_percent_results, n_hba1c_percent),
   build_outcome_section("Target HbA1c <53 mmol/mol", target_hba1c_results, n_target_hba1c),
+  # crude proportions (events / N, no adjustment)
+  build_outcome_section("Target HbA1c <53 mmol/mol (crude)",
+                        n_target_hba1c %>% transmute(concordant, response = events / n, ci_low = NA_real_, ci_high = NA_real_),
+                        n_target_hba1c),
   build_outcome_section("Weight change", weight_change_results, n_weight),
   build_outcome_section("SBP change", sbp_change_results, n_sbp),
   build_outcome_section("Discontinuation", discontinuation_results, n_discontinuation),
@@ -959,6 +999,40 @@ outcomes_table <- bind_rows(
 
 ### Save table
 write.csv(outcomes_table, "Outputs/04.outcomes_by_concordance.csv", row.names = FALSE)
+
+### Concordance counts
+# before matching (initiations with outcome HbA1c) and optimal-drug (rank 1) counts
+concordance_counts <- bind_rows(
+  tibble(drugclass = analysis_primaryoutcome$drugclass, optimal = rank1_optimal$pred.rank1_drug_name) %>%
+    mutate(category = ifelse(drugclass == optimal, "Concordant before matching", "Discordant before matching")) %>%
+    count(category, name = "n") %>%
+    mutate(analysis = "Before matching", measure = category, pct = n / sum(n) * 100),
+  rank1_optimal %>%
+    count(pred.rank1_drug_name, name = "n") %>%
+    mutate(analysis = "Optimal drug (rank 1)", measure = pred.rank1_drug_name, pct = n / sum(n) * 100)
+) %>%
+  select(analysis, measure, n, pct)
+
+# matching is with replacement: pairs and distinct initiations per matched outcome
+matched_counts <- function(analysis_name, matched_patients) {
+  tibble(
+    analysis = analysis_name,
+    measure = c("Matched pairs", "Distinct concordant initiations", "Distinct discordant initiations"),
+    n = c(sum(matched_patients$concordant == "Concordant"),
+          n_distinct(matched_patients$pated[matched_patients$concordant == "Concordant"]),
+          n_distinct(matched_patients$pated[matched_patients$concordant == "Discordant"])),
+    pct = NA_real_
+  )
+}
+
+bind_rows(
+  concordance_counts,
+  matched_counts("HbA1c", matched_patients_rank1),
+  matched_counts("Weight", matched_patients_weight),
+  matched_counts("SBP", matched_patients_sbp),
+  matched_counts("Discontinuation", matched_patients_discontinuation),
+  matched_counts("DKA", matched_patients_dka)
+) %>% write.csv("Outputs/04.concordance_counts.csv", row.names = FALSE)
 
 ## Plot of outcomes by drug class
 concordance_colours <- c(

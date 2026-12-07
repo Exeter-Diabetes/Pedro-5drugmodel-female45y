@@ -70,8 +70,10 @@ analysis_female45y_raw <- analysis_female45y_raw %>%
   select(-row)
 
 # final numbers for the secondary dataset
-nrow(analysis_female45y_raw)
-length(unique(analysis_female45y_raw$patid))
+cat("Initiations in main cohort:", nrow(analysis_female45y_raw), "
+")
+cat("Women in main cohort:", length(unique(analysis_female45y_raw$patid)), "
+")
 
 
 # Pre-processing dataset ########################################
@@ -187,8 +189,10 @@ analysis_female45y_semaglutide_raw <- analysis_female45y_semaglutide_raw %>%
   select(-row)
 
 # final numbers for the secondary dataset
-nrow(analysis_female45y_semaglutide_raw)
-length(unique(analysis_female45y_semaglutide_raw$patid))
+cat("Initiations in semaglutide cohort:", nrow(analysis_female45y_semaglutide_raw), "
+")
+cat("Women in semaglutide cohort:", length(unique(analysis_female45y_semaglutide_raw$patid)), "
+")
 
 
 # Pre-processing dataset ########################################
@@ -294,14 +298,23 @@ analysis_combined_imputed <- analysis_dataset_complete_combined
 analysis_semaglutide_imputed <- analysis_combined_imputed %>%
   filter(drug_substance %in% c("Oral semaglutide", "Low-dose semaglutide")) %>%
   mutate(patid = sub("\\..*$", "", pated)) %>%
-  filter(!(patid == "6678375721618" & drug_substance == "Low-dose semaglutide" & prealt == 16)) %>%
+  filter(patid != "6678375721618") %>% # remove this woman
   select(-patid)
+
+cat("Semaglutide initiations removed with the woman excluded above:",
+    sum(analysis_combined_imputed$drug_substance %in% c("Oral semaglutide", "Low-dose semaglutide")) - nrow(analysis_semaglutide_imputed), "
+")
+cat("Semaglutide initiations sharing patient and drug substance with another initiation:",
+    sum(duplicated(analysis_semaglutide_edited %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid, drug_substance)) |
+        duplicated(analysis_semaglutide_edited %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid, drug_substance), fromLast = TRUE)), "
+")
 
 
 # Table of characteristics for semaglutide type #########################################
 
 analysis_semaglutide_characteristics <- analysis_semaglutide_edited %>%
   mutate(patid = sub("\\..*$", "", pated)) %>%
+  filter(patid != "6678375721618") %>% # remove this woman
   select(-patid) %>%
   mutate(
     semaglutide_type = ifelse(str_detect(tolower(drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide"),
@@ -390,6 +403,12 @@ semaglutide_type_table_combined <- cbind(semaglutide_type_table_df)
 
 write.csv(semaglutide_type_table_combined, "Outputs/05.characteristics_semaglutide_by_type.csv", row.names = TRUE)
 
+# Use the same semaglutide initiations as the model comparison below (analysis_semaglutide_imputed)
+analysis_semaglutide_characteristics <- analysis_semaglutide_characteristics %>%
+  filter(pated %in% analysis_semaglutide_imputed$pated)
+analysis_additional_outcomes <- analysis_additional_outcomes %>%
+  filter(pated %in% analysis_semaglutide_imputed$pated)
+
 
 # Analysis of HbA1c #########################################
 
@@ -407,14 +426,38 @@ analysis_semaglutide <- analysis_semaglutide %>%
   )
 
 # number of patients
-nrow(analysis_semaglutide)
-length(unique(analysis_semaglutide %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+n_women <- function(d) length(unique(sub("\\..*$", "", d$pated)))
+cat("Semaglutide initiations with outcome HbA1c:", nrow(analysis_semaglutide), "
+")
+cat("Semaglutide women with outcome HbA1c:", n_women(analysis_semaglutide), "
+")
 
-nrow(analysis_semaglutide %>% filter(drug_substance == "Low-dose semaglutide"))
-length(unique(analysis_semaglutide %>% filter(drug_substance == "Low-dose semaglutide") %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+cat("S.c. semaglutide initiations with outcome HbA1c:", nrow(analysis_semaglutide %>% filter(drug_substance == "Low-dose semaglutide")), "
+")
+cat("S.c. semaglutide women with outcome HbA1c:", n_women(analysis_semaglutide %>% filter(drug_substance == "Low-dose semaglutide")), "
+")
 
-nrow(analysis_semaglutide %>% filter(drug_substance == "Oral semaglutide"))
-length(unique(analysis_semaglutide %>% filter(drug_substance == "Oral semaglutide") %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+cat("Oral semaglutide initiations with outcome HbA1c:", nrow(analysis_semaglutide %>% filter(drug_substance == "Oral semaglutide")), "
+")
+cat("Oral semaglutide women with outcome HbA1c:", n_women(analysis_semaglutide %>% filter(drug_substance == "Oral semaglutide")), "
+")
+
+# semaglutide cohort counts (initiations and women)
+sema_type <- function(d) ifelse(str_detect(tolower(d$drug_substance), "oral semaglutide"), "Oral Semaglutide", "S.c. Semaglutide")
+sema_counts <- function(d, subset_name) {
+  bind_rows(
+    tibble(subset = subset_name, type = "All", initiations = nrow(d), women = n_women(d)),
+    tibble(subset = subset_name, type = c("S.c. Semaglutide", "Oral Semaglutide")) %>%
+      rowwise() %>%
+      mutate(initiations = sum(sema_type(d) == type), women = n_women(d[sema_type(d) == type, ])) %>%
+      ungroup()
+  )
+}
+bind_rows(
+  sema_counts(analysis_semaglutide_edited, "Semaglutide cohort"),
+  sema_counts(analysis_semaglutide_imputed, "Analysed (after row filter)"),
+  sema_counts(analysis_semaglutide, "With outcome HbA1c")
+) %>% write.csv("Outputs/05.cohort_counts.csv", row.names = FALSE)
 
 
 analysis_glp1 <- analysis_imputed %>%
@@ -432,8 +475,10 @@ analysis_glp1 <- analysis_glp1 %>%
   )
 
 # number of patients
-nrow(analysis_glp1)
-length(unique(analysis_glp1 %>% mutate(patid = sub("\\..*$", "", pated)) %>% select(patid) %>% unlist()))
+cat("Older GLP-1RA initiations with outcome HbA1c:", nrow(analysis_glp1), "
+")
+cat("Older GLP-1RA women with outcome HbA1c:", n_women(analysis_glp1), "
+")
 
 
 ## prediction adjustment for low-dose semaglutide
@@ -505,14 +550,24 @@ analysis_glp1_semaglutide %>%
 ## Model comparing all GLP-1RA (pre HbA1c adjusted)
 model_glp1 <- lm(posthba1cfinal ~ drug_class_new + prehba1c, data = analysis_glp1_semaglutide)
 
-coef(model_glp1)[2]; confint(model_glp1)[2, ]
-# drug_class_newS.c. Semaglutide
-#                      -9.956259
-#      2.5 %     97.5 %
-# -11.694647  -8.217872
+cat("S.c. semaglutide vs other GLP-1RA (mmol/mol):
+")
+print(coef(model_glp1)[2]); print(confint(model_glp1)[2, ])
 
 ## Same model, Oral Semaglutide vs Other GLP-1RA (oral is already a level in model_glp1)
-coef(model_glp1)["drug_class_newOral Semaglutide"]; confint(model_glp1)["drug_class_newOral Semaglutide", ]
+cat("Oral semaglutide vs other GLP-1RA (mmol/mol):
+")
+print(coef(model_glp1)["drug_class_newOral Semaglutide"]); print(confint(model_glp1)["drug_class_newOral Semaglutide", ])
+
+n_glp1_model <- table(model.frame(model_glp1)$drug_class_new)
+tibble(
+  comparison = c("S.c. Semaglutide vs Other GLP-1RA", "Oral Semaglutide vs Other GLP-1RA"),
+  estimate = coef(model_glp1)[c("drug_class_newS.c. Semaglutide", "drug_class_newOral Semaglutide")],
+  ci_low = confint(model_glp1)[c("drug_class_newS.c. Semaglutide", "drug_class_newOral Semaglutide"), 1],
+  ci_high = confint(model_glp1)[c("drug_class_newS.c. Semaglutide", "drug_class_newOral Semaglutide"), 2],
+  n_group = as.numeric(n_glp1_model[c("S.c. Semaglutide", "Oral Semaglutide")]),
+  n_reference = as.numeric(n_glp1_model["Other GLP-1RA"])
+) %>% write.csv("Outputs/05.semaglutide_vs_glp1.csv", row.names = FALSE)
 
 ##################################
 

@@ -73,8 +73,23 @@ analysis_female45y_raw <- analysis_female45y_raw %>%
   select(-row)
 
 # final numbers for the secondary dataset
-nrow(analysis_female45y_raw)
-length(unique(analysis_female45y_raw$patid))
+cat("Initiations in cohort:", nrow(analysis_female45y_raw), "
+")
+cat("Women in cohort:", length(unique(analysis_female45y_raw$patid)), "
+")
+
+# cohort counts (all and with outcome HbA1c, overall and by drug class)
+cohort_counts <- analysis_female45y_raw %>%
+  mutate(has_outcome_hba1c = !is.na(ifelse(is.na(posthba1c12m), posthba1c6m, posthba1c12m))) %>%
+  {bind_rows(
+    mutate(., subset = "Full cohort"),
+    filter(., has_outcome_hba1c) %>% mutate(subset = "With outcome HbA1c")
+  )} %>%
+  {bind_rows(
+    group_by(., subset) %>% summarise(drug_class = "All", initiations = n(), women = n_distinct(patid), .groups = "drop"),
+    group_by(., subset, drug_class) %>% summarise(initiations = n(), women = n_distinct(patid), .groups = "drop")
+  )}
+write.csv(cohort_counts, "Outputs/02.cohort_counts.csv", row.names = FALSE)
 
 
 # Pre-processing dataset ########################################
@@ -190,6 +205,27 @@ drugclass_table_df <- print(
   noSpaces = TRUE
 )
 write.csv(drugclass_table_df, "Outputs/02.secondary_analysis.csv", row.names = TRUE)
+
+## Same table restricted to initiations with outcome HbA1c
+analysed_table <- CreateTableOne(
+  vars = drugclass_vars,
+  strata = "drugclass",
+  data = analysis_edited_drugclass %>% filter(!is.na(posthba1cfinal)),
+  factorVars = c("ethnicity", "imd5", "smoke", "drugline", "ncurrtx", 
+                 "missing_agetx", "missing_t2dmduration", "missing_prehba1c", 
+                 "missing_prebmi", "missing_preegfr", "missing_pretotalcholesterol", 
+                 "missing_prehdl", "missing_prealt", "missing_posthba1cfinal"),
+  includeNA = TRUE,
+  test = FALSE,
+  addOverall = TRUE
+)
+analysed_table_df <- print(
+  analysed_table,
+  showAllLevels = TRUE,
+  quote = FALSE,
+  noSpaces = TRUE
+)
+write.csv(analysed_table_df, "Outputs/02.table1_analysed.csv", row.names = TRUE)
 
 # Outcomes overall by drug class (pre-imputation) #########################################
 
