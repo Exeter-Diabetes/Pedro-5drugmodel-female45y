@@ -178,7 +178,8 @@ drugclass_table <- CreateTableOne(
                  "missing_prebmi", "missing_preegfr", "missing_pretotalcholesterol", 
                  "missing_prehdl", "missing_prealt", "missing_posthba1cfinal"),
   includeNA = TRUE,
-  test = FALSE
+  test = FALSE,
+  addOverall = TRUE
 )
 
 ## Export table
@@ -186,9 +187,7 @@ drugclass_table_df <- print(
   drugclass_table,
   showAllLevels = TRUE,
   quote = FALSE,
-  noSpaces = TRUE,
-  includeNA = TRUE,
-  includeOverall = TRUE
+  noSpaces = TRUE
 )
 write.csv(drugclass_table_df, "Outputs/02.secondary_analysis.csv", row.names = TRUE)
 
