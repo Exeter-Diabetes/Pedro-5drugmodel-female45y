@@ -1,13 +1,14 @@
-# Precision-guided glucose-lowering therapy in women with early-onset type 2 diabetes
+# Precision-guided selection of glucose-lowering therapy in women of reproductive age with early-onset type 2 diabetes
 
 Analysis code for a study applying a five-drug treatment-selection model to women
 of reproductive age with early-onset type 2 diabetes (EOT2D) in UK primary care.
 
-> **Precision-guided glucose-lowering therapy in women with early-onset type 2
-> diabetes improves preconception cardiometabolic health.**
+> **Precision-guided selection of glucose-lowering therapy in women of
+> reproductive age with early-onset type 2 diabetes: a UK population-based
+> cohort study.**
 > Pedro Cardoso, Katie G. Young, Andrew P. McGovern, Georgia Weston,
 > Laura C. Kusinski, Beverley M. Shields, John M. Dennis\*, Claire L. Meek\*
-> (\*joint senior authors). *Diabetes Care* (under review).
+> (\*contributed equally).
 >
 > Corresponding author: Claire L. Meek (<cm881@leicester.ac.uk>)
 
@@ -35,8 +36,6 @@ runs the secondary and sensitivity analyses reported in the manuscript.
 
 ---
 
-
-
 ## Repository structure
 
 ```
@@ -58,22 +57,30 @@ model object is also untracked; see [Requirements](#requirements).
 Analyses were run under **R 4.4.1**. Package versions used for the reported
 results:
 
-| Package                                                              | Version    | Used for                                     |
-| -------------------------------------------------------------------- | ---------- | -------------------------------------------- |
-| `tidyverse`                                                        | 2.0.0      | Data manipulation and plotting               |
-| [`aurum`](https://github.com/Exeter-Diabetes/CPRD-analysis-package) | 0.0.0.9000 | CPRD Aurum database access                   |
-| [`cateval`](https://github.com/PM-Cardoso/cateval)                  | 2.2.0      | Treatment-benefit calibration and validation |
-| `rms`                                                              | 6.8.1      | Restricted cubic splines used by the model   |
-| `mice`                                                             | 3.17.0     | Multiple imputation of missing predictors    |
-| `tableone`                                                         | 0.13.2     | Baseline characteristics tables              |
-| `patchwork`                                                        | 1.3.2      | Multi-panel figure assembly                  |
-| `viridis`                                                          | 0.6.5      | Colour scales                                |
+| Package                                             | Version | Used for                                     |
+| --------------------------------------------------- | ------- | -------------------------------------------- |
+| `tidyverse`                                       | 2.0.0   | Data manipulation and plotting               |
+| [`cateval`](https://github.com/PM-Cardoso/cateval) | 2.2.0   | Treatment-benefit calibration and validation |
+| `rms`                                             | 6.8.1   | Restricted cubic splines used by the model   |
+| `mice`                                            | 3.17.0  | Multiple imputation of missing predictors    |
+| `tableone`                                        | 0.13.2  | Baseline characteristics tables              |
+| `patchwork`                                       | 1.3.2   | Multi-panel figure assembly                  |
+| `viridis`                                         | 0.6.5   | Colour scales                                |
 
 Install `cateval` with:
 
 ```r
 remotes::install_github("PM-Cardoso/cateval")
 ```
+
+---
+
+## Data availability
+
+Individual-level patient data cannot be shared under the CPRD licence. CPRD data
+are available to researchers by application to CPRD
+([https://cprd.com/data-access](https://cprd.com/data-access)). Code to define the CPRD cohorts is available at
+[Exeter-Diabetes/CPRD-Cohort-scripts](https://github.com/Exeter-Diabetes/CPRD-Cohort-scripts/tree/main/03-Treatment-response-(MASTERMIND)).
 
 ---
 

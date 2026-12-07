@@ -1,8 +1,8 @@
 # Analysis scripts
 
 Per-script documentation for the EOT2D five-drug model analysis. See the
-[repository README](../README.md) for study background, requirements and the
-mapping from manuscript objects to output files.
+[repository README](../README.md) for study background, requirements and data
+availability.
 
 ## Run order
 
