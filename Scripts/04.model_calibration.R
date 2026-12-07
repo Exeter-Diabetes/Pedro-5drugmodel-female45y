@@ -287,8 +287,8 @@ plot_calibration_rank1 <- overall_benefit_calibration_rank1 %>%
   scale_x_continuous(breaks = scales::breaks_width(2)) +
   scale_y_continuous(breaks = scales::breaks_width(2)) +
   coord_equal(
-    xlim = range(c(overall_benefit_calibration_rank1$pred.benefit, overall_benefit_calibration_rank1$lower.ci, overall_benefit_calibration_rank1$upper.ci, 0), na.rm = TRUE),
-    ylim = range(c(overall_benefit_calibration_rank1$pred.benefit, overall_benefit_calibration_rank1$lower.ci, overall_benefit_calibration_rank1$upper.ci, 0), na.rm = TRUE),
+    xlim = range(c(overall_benefit_calibration_rank1$pred.benefit, overall_benefit_calibration_rank1$lower.ci, overall_benefit_calibration_rank1$upper.ci, 0), na.rm = TRUE) + c(-1, 1),
+    ylim = range(c(overall_benefit_calibration_rank1$pred.benefit, overall_benefit_calibration_rank1$lower.ci, overall_benefit_calibration_rank1$upper.ci, 0), na.rm = TRUE) + c(-1, 1),
     expand = FALSE
   ) +
   theme_minimal() +
